@@ -159,7 +159,21 @@ English, Turkish, German, Spanish, French, Brazilian Portuguese and Japanese. Th
 
 ## What was checked
 
-The results of the build with ads are being collected.
+On 23 December 2026, on GitHub's Macs:
+
+- The app builds for the simulator, and the release version builds for iPhone without signing.
+- On the newest Mac (macOS 26), all 16 tests pass. 13 check the rules, and one of them plays an hour of upgrades and gets the same amounts as the browser version. 3 buy, refund and restore Remove Ads in Xcode's fake store.
+- On an older Mac (macOS 15), 15 of the 16 pass. There the fake store's message about the refund did not arrive within the test's time limit. If that ever happens to a player, the app notices the refund at the next start. On a slow Intel Mac, earlier runs of the purchase tests also ran out of time.
+- In the iPhone simulator, the start card, islands, skies, time away card and island card look right in the languages shown (English, Turkish and German). Google's test video and short test ad opened. A test command opened them, not a finger on the buttons.
+
+In the browser version, automatic clicks took every path: both videos, the short ad, Remove Ads, a lit island and the flight to the second sky.
+
+Not checked yet:
+
+- A real iPhone: touch, smoothness, vibration, sound by ear and ads.
+- Real ad IDs, a real purchase, signing and an App Store upload.
+- The pace with a real person. It was tuned with simulated players only, who finish the first sky in about 22 to 29 minutes without videos.
+- The translations, by native speakers.
 
 ## Playtest checklist
 

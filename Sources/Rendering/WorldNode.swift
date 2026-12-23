@@ -35,6 +35,7 @@ final class WorldNode: SKNode {
     private var lit: [Route: CGFloat] = [:]
     private var flash: [Route: CGFloat] = [:]
     private var lastDelivery: [Route: Double] = [:]
+    private var amountLabels: [Route: TextLabel] = [:]
     private var prismKick: CGFloat = 0
     private var hubKick: CGFloat = 0
 
@@ -426,6 +427,9 @@ final class WorldNode: SKNode {
         }
         label.position = Layout.hub.shifted(x: side, y: -30).onStage
         label.zPosition = Layer.effects
+        // Fast deliveries replace the last amount, so two never overlap.
+        amountLabels[route]?.removeFromParent()
+        amountLabels[route] = label
         addChild(label)
         let fade = SKAction.sequence([.wait(forDuration: 0.7), .fadeOut(withDuration: 0.4)])
         label.run(.sequence([.group([.moveBy(x: 0, y: 24, duration: 1.1), fade]), .removeFromParent()]))

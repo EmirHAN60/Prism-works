@@ -101,7 +101,20 @@ English, Turkish, German, Spanish, French, Brazilian Portuguese and Japanese. Th
 
 ## What was checked
 
-The results of the current build are being collected.
+On 23 December 2026, on one of GitHub's Macs (macOS 15 on Intel, Xcode 26):
+
+- The app builds for the simulator, and the release version builds for iPhone without signing.
+- All 10 rule tests pass. One of them plays an hour of upgrades and gets the same amounts as the browser version.
+- The app starts and runs in the iPhone simulator. Screenshots of the islands, the second and third sky, the time away card, Turkish and German look right.
+
+In the browser version, automatic clicks bought upgrades, lit an island, got the double pay of a rested route and travelled to the second sky.
+
+Not checked yet:
+
+- A real iPhone: touch, smoothness, vibration and how the sounds feel.
+- Signing and the App Store. Your bundle ID and team go in first.
+- The pace with a real person. It was tuned with simulated players only, who finish the first sky in about 22 to 29 minutes.
+- The translations, by native speakers.
 
 ## Playtest checklist
 

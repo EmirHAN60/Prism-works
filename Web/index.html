@@ -600,7 +600,11 @@ function update(dt) {
     if (p.age >= 0.8) {
       view.hubKick = 1;
       if (p.amount) play(p.route);
-      if (p.amount) view.floats.push({ text: "+" + short(p.amount), color: THEME.routes[p.route].bright, age: 0, x: { flow: -62, growth: 62, pulse: 0 }[p.route] });
+      if (p.amount) {
+        // Fast deliveries replace the last amount, so two never overlap.
+        view.floats = view.floats.filter(f => f.route !== p.route);
+        view.floats.push({ text: "+" + short(p.amount), color: THEME.routes[p.route].bright, age: 0, route: p.route, x: { flow: -62, growth: 62, pulse: 0 }[p.route] });
+      }
     }
   }
   view.packets = view.packets.filter(p => p.age < 0.8);

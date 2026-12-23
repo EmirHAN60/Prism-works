@@ -196,7 +196,8 @@ final class GameScene: SKScene {
         let report = simulation.returnFromAway(now: Date().timeIntervalSince1970)
         shownLight = simulation.state.light
         announce(report.unlocked)
-        if report.awaySeconds >= config.awayReportAfterSeconds, report.earned > 0 {
+        // A new player who has not read the start card yet keeps it.
+        if report.awaySeconds >= config.awayReportAfterSeconds, report.earned > 0, !(card is IntroCard) {
             present(AwayCard(report: report, config: config, coveredSize: coveredSize))
         }
         save()

@@ -508,7 +508,8 @@ function start(state) {
     wantsSwitch: false, hold: null, sinceSave: 0,
   };
   view.lit[works.state.active] = 1;
-  if (works.state.totalEarned === 0) view.card = "intro";
+  // Players of the first version, which had no islands, see the new goal too.
+  if (works.state.totalEarned === 0 || state?.version === 1) view.card = "intro";
   document.body.style.background = `linear-gradient(${THEME.skies[(works.state.sky - 1) % THEME.skies.length].map((c, i) => c + [" 0", " 55%", " 100%"][i]).join(",")})`;
   welcomeBack();
 }

@@ -63,6 +63,7 @@ jobs:
           device=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl boot "$device" || true
           xcrun simctl bootstatus "$device" -b > /dev/null
+          xcrun simctl uninstall "$device" com.example.prismworks || true
           xcrun simctl install "$device" "$app"
           # Starts from a prepared save: active route, unlocked routes, levels, light earned, sky, lit islands, seconds away.
           shot() {

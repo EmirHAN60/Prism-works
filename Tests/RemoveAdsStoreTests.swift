@@ -18,6 +18,12 @@ final class RemoveAdsStoreTests: XCTestCase {
         defaults.removePersistentDomain(forName: "RemoveAdsStoreTests")
     }
 
+    /// Otherwise the app on this simulator would own the purchase after the tests.
+    override func tearDown() async throws {
+        session.clearTransactions()
+        defaults.removePersistentDomain(forName: "RemoveAdsStoreTests")
+    }
+
     func testProductIDMatchesInfoPlist() {
         XCTAssertEqual(MonetizationConfig.current.removeAdsProductID, productID)
     }

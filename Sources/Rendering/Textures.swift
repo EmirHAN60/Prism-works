@@ -17,12 +17,14 @@ enum Textures {
         sprite("backdrop", box: CGRect(x: -215, y: -262, width: 430, height: 560), scale: 3) { $0.backdrop() }
     }
 
-    static func sky() -> SKTexture {
+    static func sky(_ number: Int) -> SKTexture {
+        let index = (number - 1) % Theme.skies.count
+        let colors = Theme.skies[index]
         let box = CGRect(x: 0, y: 0, width: 4, height: 256)
-        return picture("sky", box: box, scale: 2) { pen in
+        return picture("sky-\(index)", box: box, scale: 2) { pen in
             pen.fill(
                 [pt(0, 0), pt(4, 0), pt(4, 256), pt(0, 256)], from: .zero, to: pt(0, 256),
-                [(0, Theme.skyTop), (0.55, Theme.skyMiddle), (1, Theme.skyBottom)]
+                [(0, colors[0]), (0.55, colors[1]), (1, colors[2])]
             )
         }.texture
     }
@@ -41,6 +43,14 @@ enum Textures {
 
     static func hub() -> SKSpriteNode {
         sprite("hub", box: CGRect(x: -68, y: -37, width: 136, height: 92)) { $0.hub() }
+    }
+
+    static func island(_ kind: IslandKind, isLit: Bool) -> SKSpriteNode {
+        sprite("island-\(kind.rawValue)-\(isLit)", box: CGRect(x: -31, y: -48, width: 62, height: 78)) { $0.island(kind, isLit: isLit) }
+    }
+
+    static func islandShadow() -> SKSpriteNode {
+        sprite("island-shadow", box: CGRect(x: -31, y: -15, width: 62, height: 30), scale: 2) { $0.islandShadow() }
     }
 
     static func gem(size: CGFloat) -> SKSpriteNode {

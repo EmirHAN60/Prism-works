@@ -14,6 +14,15 @@ final class WorldNode: SKNode {
     private let prism = SKNode()
     private let hint = SKNode()
     private let hintRing = SKShapeNode(circleOfRadius: 34)
+    private var hintText = ""
+    private let hintBubble = SKNode()
+    private let dawn = Textures.glow(Theme.dawn, name: "dawn", radius: 260)
+    private var islands: [IslandNode] = []
+    private var badges: [Route: SurgeBadge] = [:]
+    /// Lit islands the light is still flying to.
+    private var awaited: Set<Int> = []
+    /// Called when crystals reach the hub.
+    var onDelivery: ((Route) -> Void)?
     private var beams: [Route: BeamNode] = [:]
     private var prisms: [Route: SKSpriteNode] = [:]
     private var prismGlows: [Route: SKSpriteNode] = [:]
@@ -29,18 +38,28 @@ final class WorldNode: SKNode {
     private var prismKick: CGFloat = 0
     private var hubKick: CGFloat = 0
 
-    init(config: GameConfig, activeRoute: Route) {
+    init(config: GameConfig, state: WorksState) {
         super.init()
         let haze = Textures.glow(Theme.haze, name: "haze", radius: 260)
         haze.alpha = 0.35
         haze.zPosition = Layer.haze
         addChild(haze)
+        dawn.position = CGPoint(x: 0, y: 120)
+        dawn.zPosition = Layer.haze + 0.5
+        addChild(dawn)
+        for (index, island) in Layout.islands.enumerated() {
+            let node = IslandNode(kind: island.kind, index: index, isLit: index < state.litIslands)
+            node.position = island.place.onStage
+            node.zPosition = Layer.islands
+            islands.append(node)
+            addChild(node)
+        }
         let backdrop = Textures.backdrop()
         backdrop.zPosition = Layer.backdrop
         addChild(backdrop)
 
         for route in Route.allCases {
-            lit[route] = route == activeRoute ? 1 : 0
+            lit[route] = route == state.activeRoute ? 1 : 0
             addRoute(route, config: config)
         }
         addHub()
@@ -61,7 +80,50 @@ final class WorldNode: SKNode {
         return hypot(point.x - heart.x, point.y - heart.y) <= Layout.prismTouchRadius
     }
 
+    func isIsland(_ index: Int, at point: CGPoint) -> Bool {
+        guard index < islands.count else { return false }
+        return hypot(point.x - islands[index].position.x, point.y - islands[index].position.y) <= 36
+    }
+
+    func route(at point: CGPoint) -> Route? {
+        Route.allCases.first {
+            let place = Layout.chamber($0).onStage
+            return hypot(point.x - place.x, point.y - place.y) <= 50
+        }
+    }
+
     // MARK: Events
+
+    /// Sends the collected light from the hub to an island. `arrived` runs when it gets there.
+    func sendLight(toIsland index: Int, arrived: @escaping () -> Void) {
+        guard index < islands.count else { return }
+        awaited.insert(index)
+        hubKick = 1
+        let start = Layout.hub.shifted(y: -10).onStage
+        let end = islands[index].position.shifted(y: 8)
+        let courier = SKNode()
+        let gem = Textures.gem(size: 1.2)
+        gem.zPosition = 0.1
+        courier.addChild(Textures.glow(Theme.light, name: "hub", radius: 46))
+        courier.addChild(gem)
+        courier.position = start
+        courier.zPosition = Layer.effects
+        addChild(courier)
+        let duration = Self.deliverySeconds
+        let flight = SKAction.customAction(withDuration: duration) { node, elapsed in
+            let part = min(1, elapsed / CGFloat(duration))
+            let eased = part * part * (3 - 2 * part)
+            let arc = sin(.pi * part) * 40
+            node.position = CGPoint(x: start.x + (end.x - start.x) * eased, y: start.y + (end.y - start.y) * eased + arc)
+        }
+        let arrive = SKAction.run { [weak self] in
+            self?.awaited.remove(index)
+            self?.addRing(at: Layout.islands[index].place, color: Theme.light, radius: 70)
+            self?.addSparks(at: Layout.islands[index].place, color: Theme.light, count: 16, reach: 56)
+            arrived()
+        }
+        courier.run(.sequence([flight, arrive, .removeFromParent()]))
+    }
 
     func kickPrism() {
         prismKick = 1
@@ -96,12 +158,13 @@ final class WorldNode: SKNode {
         if route == .pulse {
             addRing(at: Layout.chamber(.pulse), color: Theme.colors(.pulse).main, radius: 130)
         }
-        addSparks(route)
+        let isBurst = route == .pulse
+        addSparks(at: Layout.chamber(route), color: Theme.colors(route).main, count: isBurst ? 14 : 5, reach: isBurst ? 72 : 28)
     }
 
     // MARK: Every frame
 
-    func update(simulation: WorksSimulation, seconds: Double, wantsHint: Bool) {
+    func update(simulation: WorksSimulation, seconds: Double, hintText: String?) {
         time += seconds
         let state = simulation.state
         let ease = CGFloat(1 - exp(-seconds * 12))
@@ -117,6 +180,7 @@ final class WorldNode: SKNode {
         prism.setScale(1 + prismKick * 0.14)
         sunbeam.shine(from: Layout.emitter.shifted(y: -8).onStage, to: heart.shifted(y: 20), strength: 1, flicker: flicker)
 
+        let best = simulation.bestRoute
         for route in Route.allCases {
             let isActive = route == state.activeRoute
             let isOpen = simulation.isUnlocked(route)
@@ -134,7 +198,11 @@ final class WorldNode: SKNode {
                 capacity: simulation.config.capacity(level: state.levels.capacity), lit: light, flash: shine, time: time
             )
             let isFast = speed > ChamberNode.fastestVisibleCadence
-            pills[route]?.show(isOpen: isOpen, isActive: isActive, progress: isFast ? 1 : progress)
+            pills[route]?.show(
+                isOpen: isOpen, isActive: isActive, progress: isFast ? 1 : progress,
+                litIncome: simulation.litIncome(route), isBest: route == best
+            )
+            updateBadge(route, simulation: simulation, isCalm: isCalm)
             beams[route]?.isHidden = !isOpen
             beams[route]?.shine(
                 from: heart.shifted(y: -4), to: Layout.chamber(route).shifted(y: -8).onStage,
@@ -147,7 +215,37 @@ final class WorldNode: SKNode {
 
         hub.setScale(1 + hubKick * 0.05)
         hubGlow.alpha = min(1, 0.35 + hubKick * 0.5)
-        updateHint(isShown: wantsHint)
+        updateIslands(simulation: simulation, seconds: seconds, isCalm: isCalm)
+        updateHint(text: hintText)
+    }
+
+    private func updateIslands(simulation: WorksSimulation, seconds: Double, isCalm: Bool) {
+        let count = simulation.state.litIslands
+        for (index, island) in islands.enumerated() {
+            let mood: IslandNode.Mood
+            if index < count {
+                mood = awaited.contains(index) ? .dark : .lit
+            } else if index == count {
+                mood = simulation.canLightIsland ? .ready : .next
+            } else {
+                mood = .dark
+            }
+            island.update(mood: mood, time: time, seconds: seconds, isCalm: isCalm)
+        }
+        // The sky warms up with every lit island.
+        let light = islands.reduce(CGFloat(0)) { $0 + $1.brightness }
+        dawn.alpha = 0.4 * light / CGFloat(max(1, islands.count))
+    }
+
+    private func updateBadge(_ route: Route, simulation: WorksSimulation, isCalm: Bool) {
+        guard let badge = badges[route] else { return }
+        let isSurging = route == simulation.state.activeRoute && simulation.isSurging
+        badge.isHidden = !isSurging && !simulation.isRested(route)
+        guard !badge.isHidden else { return }
+        let side: CGFloat = route == .growth ? -38 : 38
+        let bob: CGFloat = isCalm ? 0 : CGFloat(sin(time * 4)) * 2
+        badge.position = Layout.chamber(route).shifted(x: side, y: -48 + bob).onStage
+        badge.show(remaining: isSurging ? simulation.surgeSecondsLeft / simulation.config.surgeSeconds : nil)
     }
 
     // MARK: Building
@@ -181,6 +279,11 @@ final class WorldNode: SKNode {
         pill.zPosition = Layer.labels
         pills[route] = pill
         addChild(pill)
+
+        let badge = SurgeBadge(boost: config.surgeBoost)
+        badge.zPosition = Layer.labels + 1
+        badges[route] = badge
+        addChild(badge)
 
         let glow = Textures.glow(colors.main, name: route.rawValue, radius: 74)
         glow.zPosition = 0
@@ -216,26 +319,35 @@ final class WorldNode: SKNode {
     // MARK: Hint
 
     private func addHint() {
-        let label = TextLabel(size: 14, weight: .bold, color: Theme.ink, maxWidth: 118)
-        label.show(L10n.tapPrism)
-        let width = label.textWidth + 20
-        let box = RoundedBox(size: CGSize(width: width, height: 30), radius: 15, color: .white)
-        box.position = CGPoint(x: 48 + width / 2, y: 0)
-        label.position = CGPoint(x: 58, y: 0)
-        label.zPosition = 1
         hintRing.fillColor = .clear
         hintRing.strokeColor = .white
         hintRing.lineWidth = 3
-        for node in [box, label, hintRing] { hint.addChild(node) }
+        hint.addChild(hintBubble)
+        hint.addChild(hintRing)
         hint.position = Layout.prism.shifted(y: -6).onStage
         hint.zPosition = Layer.effects
         hint.isHidden = true
         addChild(hint)
     }
 
-    private func updateHint(isShown: Bool) {
-        hint.isHidden = !isShown
-        guard isShown else { return }
+    private func fillHint(_ text: String) {
+        hintText = text
+        hintBubble.removeAllChildren()
+        let label = TextLabel(size: 14, weight: .bold, color: Theme.ink, maxWidth: 120)
+        label.show(text)
+        let width = label.textWidth + 20
+        let box = RoundedBox(size: CGSize(width: width, height: 30), radius: 15, color: .white)
+        box.position = CGPoint(x: 46 + width / 2, y: 0)
+        label.position = CGPoint(x: 56, y: 0)
+        label.zPosition = 1
+        hintBubble.addChild(box)
+        hintBubble.addChild(label)
+    }
+
+    private func updateHint(text: String?) {
+        hint.isHidden = text == nil
+        guard let text else { return }
+        if text != hintText { fillHint(text) }
         let part = CGFloat((time * 0.8).truncatingRemainder(dividingBy: 1))
         hintRing.setScale(1 + 0.65 * part)
         hintRing.alpha = 1 - part
@@ -257,14 +369,12 @@ final class WorldNode: SKNode {
         ring.run(.sequence([.group([grow, .fadeOut(withDuration: 0.7)]), .removeFromParent()]))
     }
 
-    private func addSparks(_ route: Route) {
-        let isBurst = route == .pulse
-        let color = Theme.colors(route).main
-        for _ in 0..<(isBurst ? 14 : 5) {
+    private func addSparks(at place: CGPoint, color: SKColor, count: Int, reach farthest: CGFloat) {
+        for _ in 0..<count {
             let angle = CGFloat.random(in: 0 ..< 2 * .pi)
-            let reach = 16 + CGFloat.random(in: 0 ..< (isBurst ? 72 : 28))
+            let reach = 16 + CGFloat.random(in: 0 ..< farthest)
             let spark = Textures.dot(radius: 2.8, color: color)
-            spark.position = Layout.chamber(route).shifted(y: -12).onStage
+            spark.position = place.shifted(y: -12).onStage
             spark.zPosition = Layer.effects
             addChild(spark)
             let move = SKAction.moveBy(x: cos(angle) * reach, y: sin(angle) * reach * 0.6 + 10, duration: 0.8)
@@ -298,7 +408,9 @@ final class WorldNode: SKNode {
         }
         let arrive = SKAction.run { [weak self] in
             self?.hubKick = 1
-            if let amount { self?.addAmount(amount, route: route) }
+            guard let amount else { return }
+            self?.addAmount(amount, route: route)
+            self?.onDelivery?(route)
         }
         packet.run(.sequence([.wait(forDuration: delay), .unhide(), ride, arrive, .removeFromParent()]))
     }
@@ -308,14 +420,14 @@ final class WorldNode: SKNode {
         label.show("+" + NumberText.short(amount))
         let side: CGFloat
         switch route {
-        case .flow: side = -34
-        case .growth: side = 34
+        case .flow: side = -62
+        case .growth: side = 62
         case .pulse: side = 0
         }
-        label.position = Layout.hub.shifted(x: side, y: -34).onStage
+        label.position = Layout.hub.shifted(x: side, y: -30).onStage
         label.zPosition = Layer.effects
         addChild(label)
         let fade = SKAction.sequence([.wait(forDuration: 0.7), .fadeOut(withDuration: 0.4)])
-        label.run(.sequence([.group([.moveBy(x: 0, y: 29, duration: 1.1), fade]), .removeFromParent()]))
+        label.run(.sequence([.group([.moveBy(x: 0, y: 24, duration: 1.1), fade]), .removeFromParent()]))
     }
 }

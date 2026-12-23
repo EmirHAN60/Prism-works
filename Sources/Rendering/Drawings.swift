@@ -2,23 +2,23 @@ import UIKit
 
 /// The shapes of the works. The drawing functions in Web/index.html make the same ones.
 extension Pen {
-    /// A stone block seen from above. `a` is half its width.
-    func slab(halfWidth a: CGFloat, depth: CGFloat) {
+    /// A block seen from above. `a` is half its width.
+    func slab(halfWidth a: CGFloat, depth: CGFloat, look: Theme.Stone = Theme.stone) {
         let b = a / 2
         let low = b + depth
         fill(
             [pt(-a, 0), pt(0, b), pt(0, low), pt(-a, depth)],
-            from: pt(-a, 0), to: pt(0, low), [(0, Theme.stoneLeftEdge), (1, Theme.stoneLeft)], rounding: 6
+            from: pt(-a, 0), to: pt(0, low), [(0, look.left[0]), (1, look.left[1])], rounding: 6
         )
         fill(
             [pt(a, 0), pt(0, b), pt(0, low), pt(a, depth)],
-            from: pt(a, 0), to: pt(0, low), [(0, Theme.stoneRightEdge), (1, Theme.stoneRight)], rounding: 6
+            from: pt(a, 0), to: pt(0, low), [(0, look.right[0]), (1, look.right[1])], rounding: 6
         )
         fill(
             [pt(-a, 0), pt(0, -b), pt(a, 0), pt(0, b)],
-            from: pt(0, -b), to: pt(0, b), [(0, Theme.stoneTopFar), (1, Theme.stoneTop)], rounding: 6
+            from: pt(0, -b), to: pt(0, b), [(0, look.top[0]), (1, look.top[1])], rounding: 6
         )
-        line([pt(-a, 0.5), pt(0, b + 0.5), pt(a, 0.5)], UIColor.white.faded(0.75), width: 1.5)
+        line([pt(-a, 0.5), pt(0, b + 0.5), pt(a, 0.5)], look.edge, width: 1.5)
     }
 
     func chamber(_ route: Route) {
@@ -151,14 +151,8 @@ extension Pen {
 
     // MARK: Backdrop
 
-    /// Everything that never moves: far blocks, soft shadows, struts, lamp, pedestal and rails.
+    /// Everything that never moves: soft shadows, struts, lamp, pedestal and rails.
     func backdrop() {
-        let farBlocks: [(CGPoint, CGFloat, CGFloat)] = [
-            (pt(-165, -150), 0.5, 0.22), (pt(160, -190), 0.36, 0.18), (pt(172, 120), 0.42, 0.16), (pt(-172, 150), 0.3, 0.14)
-        ]
-        for (place, scale, alpha) in farBlocks {
-            moved(to: place, scale: scale, alpha: alpha) { $0.slab(halfWidth: 52, depth: 16) }
-        }
         shadow(under: Layout.emitter, size: 62)
         shadow(under: Layout.prism, size: 66)
         for route in Route.allCases { shadow(under: Layout.chamber(route), size: 82) }

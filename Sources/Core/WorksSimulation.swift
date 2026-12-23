@@ -2,6 +2,9 @@
 struct WorksSimulation {
     let config: GameConfig
     private(set) var state: WorksState
+    /// Rests and surges belong to playing, so they are not saved.
+    private var rest = ChamberProgress()
+    private(set) var surgeSecondsLeft = 0.0
 
     init(config: GameConfig, state: WorksState) {
         self.config = config
@@ -24,22 +27,48 @@ struct WorksSimulation {
         return route == state.activeRoute ? 1 : config.unlitShare
     }
 
+    var isSurging: Bool { surgeSecondsLeft > 0 }
+
+    /// A route whose rest is over. The beam starts a surge there.
+    func isRested(_ route: Route) -> Bool {
+        isUnlocked(route) && route != state.activeRoute && rest[route] >= config.restSeconds
+    }
+
     /// Harvests per second right now.
     func currentHarvestsPerSec(_ route: Route) -> Double {
-        config.harvestsPerSec(route, levels: state.levels) * share(route)
+        let boost = route == state.activeRoute && isSurging ? config.surgeBoost : 1
+        return config.harvestsPerSec(route, levels: state.levels) * share(route) * boost
+    }
+
+    /// Light from one harvest, with the boost from islands and skies.
+    func payout(_ route: Route) -> Double {
+        config.harvestValue(route, levels: state.levels) * config.worldBoost(litIslands: state.litIslands, sky: state.sky)
+    }
+
+    /// What a route earns per second with the beam on it, without a surge.
+    func litIncome(_ route: Route) -> Double {
+        config.harvestsPerSec(route, levels: state.levels) * payout(route)
     }
 
     var incomePerSec: Double {
-        Route.allCases.reduce(0) { sum, route in
-            sum + currentHarvestsPerSec(route) * config.harvestValue(route, levels: state.levels)
-        }
+        Route.allCases.reduce(0) { $0 + currentHarvestsPerSec($1) * payout($1) }
+    }
+
+    var bestRoute: Route {
+        state.unlockedRoutes.max { litIncome($0) < litIncome($1) } ?? .flow
     }
 
     /// Moves the beam to the next unlocked route. Returns false when there is no other one yet.
     mutating func switchRoute() -> Bool {
         let open = Route.allCases.filter { isUnlocked($0) }
         guard open.count > 1, let index = open.firstIndex(of: state.activeRoute) else { return false }
-        state.activeRoute = open[(index + 1) % open.count]
+        let before = state.activeRoute
+        let next = open[(index + 1) % open.count]
+        let passedOver = surgeSecondsLeft > config.surgeSeconds - config.surgeGraceSeconds
+        surgeSecondsLeft = isRested(next) ? config.surgeSeconds : 0
+        if isSurging { state.knowsSurge = true }
+        rest[before] = passedOver ? config.restSeconds : 0
+        state.activeRoute = next
         return true
     }
 
@@ -49,14 +78,21 @@ struct WorksSimulation {
     /// Pulse follows the same rule: a full chamber discharges by itself, in play and while away.
     mutating func advance(seconds: Double) -> StepResult {
         var harvests: [Harvest] = []
+        let surged = min(seconds, surgeSecondsLeft)
+        surgeSecondsLeft -= surged
         for route in state.unlockedRoutes {
-            let filled = state.progress[route] + seconds * currentHarvestsPerSec(route)
+            let isActive = route == state.activeRoute
+            rest[route] = isActive ? 0 : min(config.restSeconds, rest[route] + seconds)
+            let time = seconds + (isActive ? surged * (config.surgeBoost - 1) : 0)
+            let speed = config.harvestsPerSec(route, levels: state.levels) * share(route)
+            let filled = state.progress[route] + time * speed
             let count = filled.rounded(.down)
             state.progress[route] = filled - count
             guard count > 0 else { continue }
-            let amount = count * config.harvestValue(route, levels: state.levels)
+            let amount = count * payout(route)
             state.light += amount
             state.totalEarned += amount
+            state.skyEarned += amount
             harvests.append(Harvest(route: route, count: count, amount: amount))
         }
         return StepResult(harvests: harvests, unlocked: unlockReachedRoutes())
@@ -79,6 +115,7 @@ struct WorksSimulation {
         let away = max(0, now - state.lastActiveAt)
         let counted = min(away, config.maxOfflineSeconds)
         markActive(now: now)
+        surgeSecondsLeft = 0
         let result = advance(seconds: counted * config.offlineEfficiency)
         let bursts = result.harvests.first { $0.route == .pulse }?.count ?? 0
         return AwayReport(
@@ -88,6 +125,41 @@ struct WorksSimulation {
             bursts: Int(bursts),
             unlocked: result.unlocked
         )
+    }
+
+    // MARK: Islands and skies
+
+    var hasDarkIsland: Bool { state.litIslands < config.islandGoals.count }
+
+    /// Light to earn under this sky for the next island, or nil when all are lit.
+    var goal: Double? {
+        hasDarkIsland ? config.islandGoal(state.litIslands, sky: state.sky) : nil
+    }
+
+    var canLightIsland: Bool {
+        guard let goal else { return false }
+        return state.skyEarned >= goal
+    }
+
+    mutating func lightIsland() -> Bool {
+        guard canLightIsland else { return false }
+        state.litIslands += 1
+        return true
+    }
+
+    /// Once every island shines, the journey goes on under a new dark sky.
+    /// Light and upgrades start over. The boost from the finished sky stays.
+    mutating func travel() -> Bool {
+        guard !hasDarkIsland else { return false }
+        let fresh = WorksState.new(config: config, now: state.lastActiveAt)
+        state.light = 0
+        state.skyEarned = 0
+        state.litIslands = 0
+        state.sky += 1
+        state.levels = fresh.levels
+        state.progress = fresh.progress
+        surgeSecondsLeft = 0
+        return true
     }
 
     // MARK: Upgrades

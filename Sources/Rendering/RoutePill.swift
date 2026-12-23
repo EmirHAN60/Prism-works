@@ -14,6 +14,8 @@ final class RoutePill: SKNode {
     private let nameLabel = TextLabel(size: 14, weight: .bold, color: .white, align: .center, maxWidth: 74)
     private let lockedName = TextLabel(size: 12, weight: .semibold, color: Theme.mist, maxWidth: 48)
     private let price = TextLabel(size: 12, weight: .bold, color: Theme.light, align: .right, maxWidth: 40)
+    private let incomeBox = RoundedBox(size: CGSize(width: 66, height: 18), radius: 9, color: Theme.shadow.faded(0.65))
+    private let income = TextLabel(size: 12.5, weight: .bold, color: Theme.mist, align: .center, maxWidth: 58)
     private let gem = Textures.gem(size: 0.55)
     private var wasOpen: Bool?
 
@@ -37,6 +39,12 @@ final class RoutePill: SKNode {
         price.position = CGPoint(x: edge, y: 0)
         gem.position = CGPoint(x: edge - price.textWidth - 8, y: 0)
 
+        incomeBox.position = CGPoint(x: 0, y: -24)
+        income.position = CGPoint(x: 0, y: -24)
+        income.zPosition = 0.3
+        addChild(incomeBox)
+        addChild(income)
+
         fillClip.zPosition = 0.1
         outline.zPosition = 0.2
         for node in [nameLabel, lockedName, price, gem] { node.zPosition = 0.3 }
@@ -48,7 +56,11 @@ final class RoutePill: SKNode {
         fatalError("Pills are created in code")
     }
 
-    func show(isOpen: Bool, isActive: Bool, progress: Double) {
+    /// `litIncome` is what the route earns with the beam on it. The best route shows it in gold.
+    func show(isOpen: Bool, isActive: Bool, progress: Double, litIncome: Double, isBest: Bool) {
+        incomeBox.isHidden = !isOpen
+        income.isHidden = !isOpen
+        income.show(L10n.perSecond(NumberText.short(litIncome)), color: isBest ? Theme.light : Theme.mist)
         if wasOpen != isOpen {
             wasOpen = isOpen
             background.resize(to: isOpen ? RoutePill.openSize : RoutePill.lockedSize, radius: 12)

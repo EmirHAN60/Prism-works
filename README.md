@@ -2,9 +2,11 @@
 
 An offline idle game for iPhone (iOS 17+, portrait), written in Swift and SpriteKit.
 
-A lamp shines into a glass prism. The prism sends the beam to one of three crystal chambers. Crystals grow in the light, ride a glass rail to the hub and become light, which pays for upgrades. **Tap the prism to send the beam to the next route.**
+**The islands around the works have gone dark. Make light and bring them back, one by one.**
 
-**Current stage: Gate A, the playable core.** There are no sounds, haptics, ads, purchases or missions.
+A lamp shines into a glass prism. The prism sends the beam to one of three crystal chambers. Crystals grow in the light, ride a glass rail to the hub and become light, which pays for upgrades. Tap the prism to send the beam to the next route.
+
+**Current stage: the complete game without ads or purchases.**
 
 ## Open and run it
 
@@ -18,7 +20,7 @@ You need a Mac with Xcode 16 or newer. Nothing has to be generated or downloaded
 4. Connect the iPhone, choose it at the top and press Run. The first time, iOS may ask you to turn on Developer Mode (**Settings > Privacy & Security**) and to trust your certificate (**Settings > General > VPN & Device Management**).
 5. Press Command-U to run the rule tests.
 
-The browser version is `Web/index.html`. Open it in any browser. Click or tap, or use Space for the prism and 1, 2 and 3 for the upgrades.
+The browser version is `Web/index.html`. Open it in any browser. Click or tap, or use Space for the prism, 1, 2 and 3 for the upgrades and L to light an island.
 
 ## Files
 
@@ -28,10 +30,11 @@ The browser version is `Web/index.html`. Open it in any browser. Click or tap, o
 | `Sources/Config/GameConfig.swift` | Every number and formula of the economy |
 | `Sources/Config/Theme.swift` | Colors, fonts and positions |
 | `Sources/Core/` | The rules and saving, with no drawing code |
-| `Sources/Rendering/` | Prism, beam, chambers, rails, hub and effects |
-| `Sources/UI/` | The numbers at the top, the upgrade panel and the summary after a break |
+| `Sources/Rendering/` | Prism, beam, chambers, rails, hub, islands and effects |
+| `Sources/UI/` | The numbers at the top, the goal bar, the upgrade panel, the cards and hints |
+| `Sources/Audio/` | Computed sounds, with no audio files |
 | `Sources/Localization/` | Every text the player sees, and short numbers |
-| `Sources/App/` | App start, touches and the game loop |
+| `Sources/App/` | App start, touches, vibration and the game loop |
 | `Resources/` | Translations, icon, launch color and privacy file |
 | `Config/Info.plist` | The launch screen setting |
 | `Tests/` | Tests of the rules |
@@ -39,6 +42,22 @@ The browser version is `Web/index.html`. Open it in any browser. Click or tap, o
 | `.github/workflows/ios.yml` | Optional automatic build on GitHub's Macs |
 
 `GameConfig.swift` and `CONFIG` in `Web/index.html` hold the same numbers. Change both, then update the expected numbers in `Tests/WorksTests.swift`.
+
+## The goal: islands and skies
+
+- Eight dark islands float around the works. The bar at the top shows how much light the next one needs. It counts all light earned under this sky, so buying upgrades never sets it back.
+- When the bar is full, a tap on it or on the island lights the island. Every lit island gives 15% more light.
+- When all eight shine, the player can fly to the next dark sky. Light and upgrades start over, the routes stay open, and all income is doubled for good. Each sky asks for 20 times more than the one before.
+
+| Island | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Light needed under the first sky | 60 | 400 | 4K | 40K | 500K | 5M | 40M | 300M |
+| Simulated player, in minutes | 0.6 | 2 | 4 | 5 | 7 | 10 | 15 | 22 |
+
+## Why move the beam
+
+- **×2:** a route that rested for 30 seconds shows a golden ×2. Send the beam there and it works twice as fast for 12 seconds. Passing over a route on the way to another does not use its ×2 up.
+- **The best route changes:** the number under each chamber shows what it earns with the beam on it. The best one is gold.
 
 ## Routes
 
@@ -48,7 +67,7 @@ The browser version is `Web/index.html`. Open it in any browser. Click or tap, o
 | **Growth** | 250 light earned in total | every 10 s | 115% | 10 levels of Crystal Value |
 | **Pulse** | 4,000 light earned in total | discharges every 40 s | 140% | 4 levels of Chamber Capacity |
 
-The times are for Output Speed at level 1. The route with the best income changes as upgrades reach those levels, so moving the beam keeps paying off.
+The times are for Output Speed at level 1. The route with the best income changes as upgrades reach those levels.
 
 Routes without the beam keep working at 20% of their speed. A switch never loses progress.
 
@@ -70,26 +89,25 @@ Hold a card to keep buying. Every upgrade ends at level 200.
 - `lastActiveAt` only moves forward. Turning the clock back earns nothing, and nothing more is earned for time away until the clock passes the old time.
 - Turning the clock forward does count as time away, up to the 8 hours. Preventing that needs a server.
 
+## Sound, vibration and motion
+
+- Sound follows the ring/silent switch and leaves the player's own music running.
+- Vibration can only be felt on a real iPhone.
+- With Reduce Motion on, nothing floats or bobs.
+
 ## Languages
 
 English, Turkish, German, Spanish, French, Brazilian Portuguese and Japanese. The game follows the device's language and falls back to English. A native speaker has not checked the translations.
 
 ## What was checked
 
-On 23 December 2026, without a Mac:
-
-- **Browser version, run in Chrome:** prism taps, purchases, holding a card, the summary after a break, saving and reloading.
-- **Its rules, tested:** many small steps equal one large step, Pulse discharges as often away as in play, the 8 hour limit, a clock turned back, a damaged save, and the highest levels.
-- **Balance, simulated:** a player who always buys the best value gets the first upgrade at 8 seconds, Growth at about 2 minutes and Pulse at about 5 minutes. No person has tested it yet.
-- **Swift files, read by a syntax checker:** no syntax errors. The checker does not compile, so type errors are still possible.
-- **Project:** the project file is readable and all its files exist. `GameConfig.swift` holds the same numbers as the browser version, and every text exists in all 7 languages.
-
-**Not checked:** the Swift code has never been compiled, and its tests have never run. The look, touch, speed, saving and time away on a simulator or an iPhone are also untested.
+The results of the current build are being collected.
 
 ## Playtest checklist
 
 - [ ] The first upgrade comes within about 10 seconds, and Growth opens within about 2 minutes.
-- [ ] You notice without help that the prism can be tapped.
+- [ ] You can say after a minute what the goal of the game is.
+- [ ] You notice without help that the prism can be tapped, and why.
 - [ ] You can tell at a glance which route has the beam.
 - [ ] Growth, harvest and delivery are easy to follow.
 - [ ] You find a reason to move the beam again after the first 10 minutes.

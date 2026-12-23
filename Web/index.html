@@ -18,8 +18,8 @@ canvas{display:block;touch-action:none;outline:none;-webkit-user-select:none;use
 </style>
 </head>
 <body>
-<div id="stage"><canvas id="game" tabindex="0" role="application" aria-label="Prism Works. Space switches the beam. 1, 2 and 3 buy upgrades."></canvas></div>
-<div id="tools"><button id="away" type="button">Test: 1 hour away</button><button id="reset" type="button">Start over</button></div>
+<div id="stage"><canvas id="game" tabindex="0" role="application" aria-label="Prism Works. Space moves the beam. 1, 2 and 3 buy upgrades. L lights an island."></canvas></div>
+<div id="tools"><button id="sound" type="button">Sound: on</button><button id="away" type="button">Test: 1 hour away</button><button id="reset" type="button">Start over</button></div>
 
 <script id="rules">
 // The rules. Sources/Config/GameConfig.swift and Sources/Core hold the same numbers and logic.
@@ -48,6 +48,20 @@ const CONFIG = {
   unlitShare: 0.2,
   offlineEfficiency: 0.5,
   maxOfflineSeconds: 8 * 3600,
+  // A route that rested this long works `surgeBoost` times as fast for a while when the beam comes back.
+  restSeconds: 30,
+  surgeSeconds: 12,
+  surgeBoost: 2,
+  // Leaving this soon does not use the rest up, so the beam can pass over a route on its way.
+  surgeGraceSeconds: 1.5,
+  // The purpose: light earned under this sky lights the dark islands, one goal after the other.
+  islandGoals: [60, 400, 4000, 40000, 5e5, 5e6, 4e7, 3e8],
+  // Every sky asks for this many times more than the one before.
+  goalGrowthPerSky: 20,
+  // Every lit island and every finished sky multiplies all income.
+  islandBoost: 1.15,
+  skyBoost: 2,
+  lastSky: 99,
 };
 const ROUTES = ["flow", "growth", "pulse"];
 const UPGRADES = ["speed", "value", "capacity"];
@@ -60,12 +74,15 @@ const Economy = {
   boost: (route, levels) => Math.pow(CONFIG.routeBoost, Math.floor(levels[CONFIG.routes[route].boostedBy] / CONFIG.routes[route].boostEvery)),
   nextBoostLevel: (route, level) => (Math.floor(level / CONFIG.routes[route].boostEvery) + 1) * CONFIG.routes[route].boostEvery,
   harvestsPerSec: (route, levels) => Economy.ratePerSec(levels.speed) * CONFIG.routes[route].cadence,
+  islandGoal: (index, sky) => CONFIG.islandGoals[index] * Math.pow(CONFIG.goalGrowthPerSky, sky - 1),
+  worldBoost: (litIslands, sky) => Math.pow(CONFIG.islandBoost, litIslands) * Math.pow(CONFIG.skyBoost, sky - 1),
+  // Worth of one harvest before the boost from islands and skies.
   harvestValue: (route, levels) => Economy.capacity(levels.capacity) * Economy.valuePerUnit(levels.value) * CONFIG.routes[route].crystalWorth * Economy.boost(route, levels),
 };
 
 function newState(now) {
   return {
-    version: 1, light: 0, totalEarned: 0,
+    version: 2, light: 0, totalEarned: 0, skyEarned: 0, sky: 1, litIslands: 0, knowsSurge: false,
     levels: { speed: CONFIG.startLevel, value: CONFIG.startLevel, capacity: CONFIG.startLevel },
     unlocked: ["flow"], active: "flow",
     progress: { flow: 0, growth: 0, pulse: 0 },
@@ -74,23 +91,38 @@ function newState(now) {
 }
 
 class Works {
-  constructor(state) { this.state = state; }
+  constructor(state) {
+    this.state = state;
+    // Rests and surges belong to playing, so they are not saved.
+    this.rest = { flow: 0, growth: 0, pulse: 0 };
+    this.surgeLeft = 0;
+  }
   isUnlocked(route) { return this.state.unlocked.includes(route); }
   share(route) { return !this.isUnlocked(route) ? 0 : route === this.state.active ? 1 : CONFIG.unlitShare; }
-  incomePerSec() {
-    return ROUTES.reduce((sum, r) => sum + this.share(r) * Economy.harvestsPerSec(r, this.state.levels) * Economy.harvestValue(r, this.state.levels), 0);
-  }
+  worldBoost() { return Economy.worldBoost(this.state.litIslands, this.state.sky); }
+  payout(route) { return Economy.harvestValue(route, this.state.levels) * this.worldBoost(); }
+  // What a route earns per second with the beam on it, without a surge.
+  litIncome(route) { return Economy.harvestsPerSec(route, this.state.levels) * this.payout(route); }
+  isSurging() { return this.surgeLeft > 0; }
+  speed(route) { return this.share(route) * (route === this.state.active && this.isSurging() ? CONFIG.surgeBoost : 1); }
+  incomePerSec() { return ROUTES.reduce((sum, r) => sum + this.speed(r) * this.litIncome(r), 0); }
+  isRested(route) { return this.isUnlocked(route) && route !== this.state.active && this.rest[route] >= CONFIG.restSeconds; }
   // Fills every unlocked chamber and harvests the full ones. Pulse uses the same rule: full means discharge.
   advance(seconds) {
-    const s = this.state, harvests = [];
+    const s = this.state, harvests = [], surged = Math.min(seconds, this.surgeLeft);
+    this.surgeLeft -= surged;
     for (const route of s.unlocked) {
-      const filled = s.progress[route] + seconds * Economy.harvestsPerSec(route, s.levels) * this.share(route);
+      const isActive = route === s.active;
+      this.rest[route] = isActive ? 0 : Math.min(CONFIG.restSeconds, this.rest[route] + seconds);
+      const time = seconds + (isActive ? surged * (CONFIG.surgeBoost - 1) : 0);
+      const filled = s.progress[route] + time * Economy.harvestsPerSec(route, s.levels) * this.share(route);
       const count = Math.floor(filled);
       s.progress[route] = filled - count;
       if (count > 0) {
-        const amount = count * Economy.harvestValue(route, s.levels);
+        const amount = count * this.payout(route);
         s.light += amount;
         s.totalEarned += amount;
+        s.skyEarned += amount;
         harvests.push({ route, count, amount });
       }
     }
@@ -105,7 +137,28 @@ class Works {
   switchRoute() {
     const open = ROUTES.filter(r => this.isUnlocked(r));
     if (open.length < 2) return false;
-    this.state.active = open[(open.indexOf(this.state.active) + 1) % open.length];
+    const before = this.state.active, next = open[(open.indexOf(before) + 1) % open.length];
+    const passedOver = this.surgeLeft > CONFIG.surgeSeconds - CONFIG.surgeGraceSeconds;
+    this.surgeLeft = this.isRested(next) ? CONFIG.surgeSeconds : 0;
+    if (this.surgeLeft > 0) this.state.knowsSurge = true;
+    this.rest[before] = passedOver ? CONFIG.restSeconds : 0;
+    this.state.active = next;
+    return true;
+  }
+  hasDarkIsland() { return this.state.litIslands < CONFIG.islandGoals.length; }
+  goal() { return this.hasDarkIsland() ? Economy.islandGoal(this.state.litIslands, this.state.sky) : 0; }
+  canLightIsland() { return this.hasDarkIsland() && this.state.skyEarned >= this.goal(); }
+  lightIsland() {
+    if (!this.canLightIsland()) return false;
+    this.state.litIslands += 1;
+    return true;
+  }
+  // Once every island shines, the journey goes on under a new dark sky: upgrades start over, the sky boost stays.
+  travel() {
+    if (this.hasDarkIsland()) return false;
+    const fresh = newState(this.state.lastActiveAt);
+    Object.assign(this.state, { light: 0, skyEarned: 0, litIslands: 0, sky: this.state.sky + 1, levels: fresh.levels, progress: fresh.progress });
+    this.surgeLeft = 0;
     return true;
   }
   isMaxed(upgrade) { return this.state.levels[upgrade] >= CONFIG.maxLevel; }
@@ -122,6 +175,7 @@ class Works {
     const away = Math.max(0, now - this.state.lastActiveAt);
     const counted = Math.min(away, CONFIG.maxOfflineSeconds);
     this.markActive(now);
+    this.surgeLeft = 0;
     const result = this.advance(counted * CONFIG.offlineEfficiency);
     return {
       away, counted, capped: away > CONFIG.maxOfflineSeconds,
@@ -139,6 +193,10 @@ function repaired(raw, now) {
   const num = (v, fallback) => Number.isFinite(v) && v >= 0 ? v : fallback;
   clean.light = num(raw.light, 0);
   clean.totalEarned = Math.max(clean.light, num(raw.totalEarned, 0));
+  clean.skyEarned = Math.min(clean.totalEarned, num(raw.skyEarned, clean.totalEarned));
+  clean.knowsSurge = raw.knowsSurge === true;
+  clean.sky = Math.min(CONFIG.lastSky, Math.max(1, Math.floor(num(raw.sky, 1))));
+  clean.litIslands = Math.min(CONFIG.islandGoals.length, Math.floor(num(raw.litIslands, 0)));
   for (const u of UPGRADES) clean.levels[u] = Math.min(CONFIG.maxLevel, Math.max(CONFIG.startLevel, Math.floor(num(raw.levels?.[u], CONFIG.startLevel))));
   clean.unlocked = ROUTES.filter(r => r === "flow" || raw.unlocked?.includes?.(r));
   clean.active = clean.unlocked.includes(raw.active) ? raw.active : "flow";
@@ -151,13 +209,13 @@ function repaired(raw, now) {
 <script id="texts">
 // The same texts as Resources/Localizable.xcstrings.
 const TEXTS = /*TEXTS*/{
-  "en": {"flow": "Flow", "growth": "Growth", "pulse": "Pulse", "flowTrait": "Steady", "growthTrait": "Slow but valuable", "pulseTrait": "Charges, then bursts", "speed": "Output Speed", "value": "Crystal Value", "capacity": "Chamber Capacity", "level": "Lv {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} at Lv {2}", "unlocksAt": "{0} unlocks at {1} earned", "unlocked": "{0} unlocked", "tapPrism": "Tap the prism", "awayTitle": "While you were away", "bursts": "Pulse discharges: {0}", "capped": "Counted up to {0}", "collect": "Collect", "max": "Max", "hoursMinutes": "{0} h {1} min", "hours": "{0} h", "minutes": "{0} min"},
-  "tr": {"flow": "Akış", "growth": "Büyüme", "pulse": "Darbe", "flowTrait": "Sürekli", "growthTrait": "Yavaş ama değerli", "pulseTrait": "Dolar, sonra boşalır", "speed": "Üretim Hızı", "value": "Kristal Değeri", "capacity": "Hazne Kapasitesi", "level": "Sv. {0}", "perSecond": "{0}/sn", "nextBoost": "Sv. {2}: {0} {1}", "unlocksAt": "{1} kazanınca açılır: {0}", "unlocked": "{0} açıldı", "tapPrism": "Prizmaya dokun", "awayTitle": "Sen yokken", "bursts": "Darbe boşalması: {0}", "capped": "En fazla {0} sayılır", "collect": "Topla", "max": "Maks", "hoursMinutes": "{0} sa {1} dk", "hours": "{0} sa", "minutes": "{0} dk"},
-  "de": {"flow": "Fluss", "growth": "Wachstum", "pulse": "Puls", "flowTrait": "Gleichmäßig", "growthTrait": "Langsam, aber wertvoll", "pulseTrait": "Lädt sich auf, dann Entladung", "speed": "Tempo", "value": "Kristallwert", "capacity": "Kammergröße", "level": "Lv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} ab Lv. {2}", "unlocksAt": "{0} ab {1} verdienten Punkten", "unlocked": "{0} freigeschaltet", "tapPrism": "Prisma antippen", "awayTitle": "Während du weg warst", "bursts": "Puls-Entladungen: {0}", "capped": "Gezählt werden höchstens {0}", "collect": "Einsammeln", "max": "Max", "hoursMinutes": "{0} Std. {1} Min.", "hours": "{0} Std.", "minutes": "{0} Min."},
-  "es": {"flow": "Flujo", "growth": "Cultivo", "pulse": "Pulso", "flowTrait": "Constante", "growthTrait": "Lento pero valioso", "pulseTrait": "Se carga y descarga", "speed": "Velocidad", "value": "Valor del cristal", "capacity": "Capacidad", "level": "Nv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} en nv. {2}", "unlocksAt": "{0}: gana {1} en total", "unlocked": "{0} desbloqueado", "tapPrism": "Toca el prisma", "awayTitle": "Mientras no estabas", "bursts": "Descargas de Pulso: {0}", "capped": "Se cuentan hasta {0}", "collect": "Recoger", "max": "Máx.", "hoursMinutes": "{0} h {1} min", "hours": "{0} h", "minutes": "{0} min"},
-  "fr": {"flow": "Flux", "growth": "Croissance", "pulse": "Pulsation", "flowTrait": "Régulier", "growthTrait": "Lent mais précieux", "pulseTrait": "Se charge, puis explose", "speed": "Vitesse", "value": "Valeur du cristal", "capacity": "Capacité", "level": "Niv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} au niv. {2}", "unlocksAt": "{0} : gagnez {1} au total", "unlocked": "{0} débloqué", "tapPrism": "Touchez le prisme", "awayTitle": "Pendant votre absence", "bursts": "Décharges de Pulsation : {0}", "capped": "Compté jusqu’à {0}", "collect": "Récupérer", "max": "Max", "hoursMinutes": "{0} h {1} min", "hours": "{0} h", "minutes": "{0} min"},
-  "pt-BR": {"flow": "Fluxo", "growth": "Cultivo", "pulse": "Pulso", "flowTrait": "Constante", "growthTrait": "Lento, mas valioso", "pulseTrait": "Carrega e dispara", "speed": "Velocidade", "value": "Valor do cristal", "capacity": "Capacidade", "level": "Nv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} no nv. {2}", "unlocksAt": "{0}: ganhe {1} no total", "unlocked": "{0} desbloqueado", "tapPrism": "Toque no prisma", "awayTitle": "Enquanto você esteve fora", "bursts": "Descargas de Pulso: {0}", "capped": "Contam até {0}", "collect": "Coletar", "max": "Máx.", "hoursMinutes": "{0} h {1} min", "hours": "{0} h", "minutes": "{0} min"},
-  "ja": {"flow": "フロー", "growth": "グロース", "pulse": "パルス", "flowTrait": "安定", "growthTrait": "ゆっくり高価値", "pulseTrait": "ためて一気に放出", "speed": "生産速度", "value": "結晶の価値", "capacity": "チャンバー容量", "level": "Lv {0}", "perSecond": "{0}/秒", "nextBoost": "Lv {2}で{0}{1}", "unlocksAt": "累計{1}で{0}が解放", "unlocked": "{0}が解放された", "tapPrism": "プリズムをタップ", "awayTitle": "留守のあいだに", "bursts": "パルス放出：{0}回", "capped": "計算は最大{0}まで", "collect": "受け取る", "max": "最大", "hoursMinutes": "{0}時間{1}分", "hours": "{0}時間", "minutes": "{0}分"}
+  "en": {"flow": "Flow", "growth": "Growth", "pulse": "Pulse", "flowTrait": "Steady", "growthTrait": "Slow but valuable", "pulseTrait": "Charges, then bursts", "speed": "Output Speed", "value": "Crystal Value", "capacity": "Chamber Capacity", "level": "Lv {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} at Lv {2}", "unlocksAt": "{0} unlocks at {1} earned", "unlocked": "{0} unlocked", "tapPrism": "Tap the prism", "awayTitle": "While you were away", "bursts": "Pulse discharges: {0}", "capped": "Counted up to {0}", "collect": "Collect", "max": "Max", "hoursMinutes": "{0} h {1} min", "goal": "Light island {0} of {1}", "lightIsland": "Tap to light the island!", "islandLit": "Island lit! {0} light", "flyReady": "Fly to the next sky!", "travelTitle": "All islands shine again!", "travelBoost": "More light for good", "travelReset": "New dark islands. Upgrades start over.", "travel": "Fly on", "welcomeSky": "Sky {0}", "tapForBoost": "Tap for {0}", "buyHint": "Buy this to earn faster", "introTitle": "The islands have gone dark", "introLight": "Your crystals make light", "introUpgrade": "Buy upgrades to make more", "introPrism": "Tap the prism to move the beam", "introIslands": "Goal: light all {0} islands", "start": "Start", "hours": "{0} h", "minutes": "{0} min"},
+  "tr": {"flow": "Akış", "growth": "Büyüme", "pulse": "Darbe", "flowTrait": "Sürekli", "growthTrait": "Yavaş ama değerli", "pulseTrait": "Dolar, sonra boşalır", "speed": "Üretim Hızı", "value": "Kristal Değeri", "capacity": "Hazne Kapasitesi", "level": "Sv. {0}", "perSecond": "{0}/sn", "nextBoost": "Sv. {2}: {0} {1}", "unlocksAt": "{1} kazanınca açılır: {0}", "unlocked": "{0} açıldı", "tapPrism": "Prizmaya dokun", "awayTitle": "Sen yokken", "bursts": "Darbe boşalması: {0}", "capped": "En fazla {0} sayılır", "collect": "Topla", "max": "Maks", "hoursMinutes": "{0} sa {1} dk", "goal": "Ada {0}/{1}: aydınlat", "lightIsland": "Adayı aydınlatmak için dokun!", "islandLit": "Ada aydınlandı! {0} ışık", "flyReady": "Sonraki gökyüzüne uç!", "travelTitle": "Bütün adalar yeniden parlıyor!", "travelBoost": "Kalıcı olarak daha çok ışık", "travelReset": "Yeni karanlık adalar. Yükseltmeler sıfırlanır.", "travel": "Uç", "welcomeSky": "Gökyüzü {0}", "tapForBoost": "{0} için dokun", "buyHint": "Daha hızlı kazanmak için al", "introTitle": "Adalar karanlıkta kaldı", "introLight": "Kristallerin ışık üretir", "introUpgrade": "Yükselt, daha çok üret", "introPrism": "Işını çevirmek için prizmaya dokun", "introIslands": "Hedef: {0} adayı da aydınlat", "start": "Başla", "hours": "{0} sa", "minutes": "{0} dk"},
+  "de": {"flow": "Fluss", "growth": "Wachstum", "pulse": "Puls", "flowTrait": "Gleichmäßig", "growthTrait": "Langsam, aber wertvoll", "pulseTrait": "Lädt sich auf, dann Entladung", "speed": "Tempo", "value": "Kristallwert", "capacity": "Kammergröße", "level": "Lv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} ab Lv. {2}", "unlocksAt": "{0} ab {1} verdienten Punkten", "unlocked": "{0} freigeschaltet", "tapPrism": "Prisma antippen", "awayTitle": "Während du weg warst", "bursts": "Puls-Entladungen: {0}", "capped": "Gezählt werden höchstens {0}", "collect": "Einsammeln", "max": "Max", "hoursMinutes": "{0} Std. {1} Min.", "goal": "Insel {0} von {1} erleuchten", "lightIsland": "Tippen und Insel erleuchten!", "islandLit": "Insel erleuchtet! {0} Licht", "flyReady": "Flieg zum nächsten Himmel!", "travelTitle": "Alle Inseln leuchten wieder!", "travelBoost": "Dauerhaft mehr Licht", "travelReset": "Neue dunkle Inseln. Upgrades starten neu.", "travel": "Weiterfliegen", "welcomeSky": "Himmel {0}", "tapForBoost": "Tippen für {0}", "buyHint": "Kaufen und schneller verdienen", "introTitle": "Die Inseln liegen im Dunkeln", "introLight": "Deine Kristalle machen Licht", "introUpgrade": "Upgrades bringen mehr davon", "introPrism": "Prisma antippen lenkt den Strahl", "introIslands": "Ziel: Erleuchte alle {0} Inseln", "start": "Los geht’s", "hours": "{0} Std.", "minutes": "{0} Min."},
+  "es": {"flow": "Flujo", "growth": "Cultivo", "pulse": "Pulso", "flowTrait": "Constante", "growthTrait": "Lento pero valioso", "pulseTrait": "Se carga y descarga", "speed": "Velocidad", "value": "Valor del cristal", "capacity": "Capacidad", "level": "Nv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} en nv. {2}", "unlocksAt": "{0}: gana {1} en total", "unlocked": "{0} desbloqueado", "tapPrism": "Toca el prisma", "awayTitle": "Mientras no estabas", "bursts": "Descargas de Pulso: {0}", "capped": "Se cuentan hasta {0}", "collect": "Recoger", "max": "Máx.", "hoursMinutes": "{0} h {1} min", "goal": "Ilumina la isla {0} de {1}", "lightIsland": "¡Toca para iluminar la isla!", "islandLit": "¡Isla iluminada! {0} de luz", "flyReady": "¡Vuela al próximo cielo!", "travelTitle": "¡Todas las islas brillan!", "travelBoost": "Más luz para siempre", "travelReset": "Nuevas islas oscuras. Las mejoras se reinician.", "travel": "Volar", "welcomeSky": "Cielo {0}", "tapForBoost": "Toca: {0}", "buyHint": "Cómpralo para ganar más rápido", "introTitle": "Las islas se quedaron a oscuras", "introLight": "Tus cristales crean luz", "introUpgrade": "Mejora para crear más", "introPrism": "Toca el prisma y mueve el rayo", "introIslands": "Meta: ilumina las {0} islas", "start": "Empezar", "hours": "{0} h", "minutes": "{0} min"},
+  "fr": {"flow": "Flux", "growth": "Croissance", "pulse": "Pulsation", "flowTrait": "Régulier", "growthTrait": "Lent mais précieux", "pulseTrait": "Se charge, puis explose", "speed": "Vitesse", "value": "Valeur du cristal", "capacity": "Capacité", "level": "Niv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} au niv. {2}", "unlocksAt": "{0} : gagnez {1} au total", "unlocked": "{0} débloqué", "tapPrism": "Touchez le prisme", "awayTitle": "Pendant votre absence", "bursts": "Décharges de Pulsation : {0}", "capped": "Compté jusqu’à {0}", "collect": "Récupérer", "max": "Max", "hoursMinutes": "{0} h {1} min", "goal": "Éclairez l’île {0} sur {1}", "lightIsland": "Touchez pour éclairer l’île !", "islandLit": "Île éclairée ! {0} de lumière", "flyReady": "Envolez-vous vers un autre ciel !", "travelTitle": "Toutes les îles brillent !", "travelBoost": "Plus de lumière pour toujours", "travelReset": "Nouvelles îles sombres. Améliorations à zéro.", "travel": "S’envoler", "welcomeSky": "Ciel {0}", "tapForBoost": "Touchez : {0}", "buyHint": "Achetez pour gagner plus vite", "introTitle": "Les îles sont dans le noir", "introLight": "Vos cristaux créent la lumière", "introUpgrade": "Améliorez pour en créer plus", "introPrism": "Touchez le prisme : le rayon bouge", "introIslands": "But : éclairez les {0} îles", "start": "Commencer", "hours": "{0} h", "minutes": "{0} min"},
+  "pt-BR": {"flow": "Fluxo", "growth": "Cultivo", "pulse": "Pulso", "flowTrait": "Constante", "growthTrait": "Lento, mas valioso", "pulseTrait": "Carrega e dispara", "speed": "Velocidade", "value": "Valor do cristal", "capacity": "Capacidade", "level": "Nv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} no nv. {2}", "unlocksAt": "{0}: ganhe {1} no total", "unlocked": "{0} desbloqueado", "tapPrism": "Toque no prisma", "awayTitle": "Enquanto você esteve fora", "bursts": "Descargas de Pulso: {0}", "capped": "Contam até {0}", "collect": "Coletar", "max": "Máx.", "hoursMinutes": "{0} h {1} min", "goal": "Ilumine a ilha {0} de {1}", "lightIsland": "Toque para iluminar a ilha!", "islandLit": "Ilha iluminada! {0} de luz", "flyReady": "Voe para o próximo céu!", "travelTitle": "Todas as ilhas brilham!", "travelBoost": "Mais luz para sempre", "travelReset": "Novas ilhas escuras. As melhorias recomeçam.", "travel": "Voar", "welcomeSky": "Céu {0}", "tapForBoost": "Toque: {0}", "buyHint": "Compre para ganhar mais rápido", "introTitle": "As ilhas ficaram no escuro", "introLight": "Seus cristais criam luz", "introUpgrade": "Melhore para criar mais", "introPrism": "Toque no prisma e mova o raio", "introIslands": "Meta: ilumine as {0} ilhas", "start": "Começar", "hours": "{0} h", "minutes": "{0} min"},
+  "ja": {"flow": "フロー", "growth": "グロース", "pulse": "パルス", "flowTrait": "安定", "growthTrait": "ゆっくり高価値", "pulseTrait": "ためて一気に放出", "speed": "生産速度", "value": "結晶の価値", "capacity": "チャンバー容量", "level": "Lv {0}", "perSecond": "{0}/秒", "nextBoost": "Lv {2}で{0}{1}", "unlocksAt": "累計{1}で{0}が解放", "unlocked": "{0}が解放された", "tapPrism": "プリズムをタップ", "awayTitle": "留守のあいだに", "bursts": "パルス放出：{0}回", "capped": "計算は最大{0}まで", "collect": "受け取る", "max": "最大", "hoursMinutes": "{0}時間{1}分", "goal": "島を照らそう {0}/{1}", "lightIsland": "タップして島を照らそう！", "islandLit": "島が輝いた！光{0}", "flyReady": "次の空へ飛ぼう！", "travelTitle": "すべての島が輝いた！", "travelBoost": "光がずっと増える", "travelReset": "新しい暗い島へ。強化は最初から。", "travel": "飛ぶ", "welcomeSky": "空 {0}", "tapForBoost": "タップで{0}", "buyHint": "買うと速く稼げる", "introTitle": "島々が暗くなってしまった", "introLight": "結晶が光を生み出す", "introUpgrade": "強化してもっと増やす", "introPrism": "プリズムで光の向きを変える", "introIslands": "目標：{0}つの島を照らす", "start": "はじめる", "hours": "{0}時間", "minutes": "{0}分"}
 }/*END*/;
 </script>
 
@@ -168,8 +226,10 @@ const t = (key, ...args) => args.reduce((s, a, i) => s.replace(`{${i}}`, a), T[k
 
 // ---------- Look ----------
 const THEME = {
-  skyTop: "#2a1b46", skyMiddle: "#4c2f63", skyBottom: "#7a4468",
+  skies: [["#2a1b46", "#4c2f63", "#7a4468"], ["#10243d", "#1d4a63", "#3c7a80"], ["#2c1331", "#632846", "#b4604a"], ["#101a44", "#33347c", "#7a5aa8"]],
   stoneTop: "#e9e1f5", stoneTopFar: "#cfc3e6", stoneLeft: "#a896cc", stoneRight: "#8371ad", stoneLine: "#ffffff",
+  meadow: { top: ["#74cf9b", "#a6ecb4"], left: ["#b9a8da", "#a896cc"], right: ["#9280bb", "#8371ad"], line: "#ffffffbf" },
+  night: { top: ["#413162", "#4b3a6e"], left: ["#352754", "#2f224b"], right: ["#2c1f47", "#271b40"], line: "#ffffff1f" },
   plate: "#3a2a58", ink: "#2d1f47", inkSoft: "#75678f", white: "#ffffff", mist: "#d9cdee",
   light: "#ffd45c", card: "#f3edfb", cardOff: "#cfc4e2", button: "#ffd45c", buy: "#3a2a58", buttonOff: "#b9acd0", track: "#d6cbe9",
   routes: {
@@ -184,12 +244,19 @@ const PLACE = {
   flow: { x: -122, y: 8 }, growth: { x: 122, y: 8 }, pulse: { x: 0, y: 76 },
   hub: { x: 0, y: 208 },
 };
+// The dark islands in the order they are lit.
+const ISLANDS = [
+  { x: -90, y: -142, kind: "house" }, { x: 90, y: -142, kind: "trees" },
+  { x: -158, y: -104, kind: "lighthouse" }, { x: 158, y: -104, kind: "dome" },
+  { x: -150, y: -186, kind: "trees" }, { x: 150, y: -186, kind: "house" },
+  { x: -162, y: 146, kind: "dome" }, { x: 162, y: 146, kind: "lighthouse" },
+];
 const RAILS = {
   flow: [{ x: -122, y: 40 }, { x: -122, y: 176 }, { x: -30, y: 200 }],
   growth: [{ x: 122, y: 40 }, { x: 122, y: 176 }, { x: 30, y: 200 }],
   pulse: [{ x: 0, y: 108 }, { x: 0, y: 150 }, { x: 0, y: 190 }],
 };
-const STAGE = { width: 390, top: 92, panel: 156, world: 516, lift: 11 };
+const STAGE = { width: 390, top: 122, panel: 156, world: 516, lift: 11 };
 const FONT = w => `${w} SIZEpx ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", sans-serif`;
 
 const canvas = document.getElementById("game"), ctx = canvas.getContext("2d");
@@ -218,12 +285,44 @@ function ellipse(c, x, y, rx, ry) { c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0,
 function pill(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
 
 // A stone block seen from above: `a` is half its width, `d` its thickness.
-function drawSlab(c, a, d) {
+const STONE = { top: [THEME.stoneTopFar, THEME.stoneTop], left: ["#b9a8da", THEME.stoneLeft], right: ["#9280bb", THEME.stoneRight], line: alpha(THEME.stoneLine, 0.75) };
+function drawSlab(c, a, d, look = STONE) {
   const b = a / 2, r = 6;
-  poly(c, [[-a, 0], [0, b], [0, b + d], [-a, d]], linear(c, -a, 0, 0, d + b, [[0, "#b9a8da"], [1, THEME.stoneLeft]]), r);
-  poly(c, [[a, 0], [0, b], [0, b + d], [a, d]], linear(c, a, 0, 0, d + b, [[0, "#9280bb"], [1, THEME.stoneRight]]), r);
-  poly(c, [[-a, 0], [0, -b], [a, 0], [0, b]], linear(c, 0, -b, 0, b, [[0, THEME.stoneTopFar], [1, THEME.stoneTop]]), r);
-  line(c, [[-a, 0.5], [0, b + 0.5], [a, 0.5]], alpha(THEME.stoneLine, 0.75), 1.5);
+  poly(c, [[-a, 0], [0, b], [0, b + d], [-a, d]], linear(c, -a, 0, 0, d + b, [[0, look.left[0]], [1, look.left[1]]]), r);
+  poly(c, [[a, 0], [0, b], [0, b + d], [a, d]], linear(c, a, 0, 0, d + b, [[0, look.right[0]], [1, look.right[1]]]), r);
+  poly(c, [[-a, 0], [0, -b], [a, 0], [0, b]], linear(c, 0, -b, 0, b, [[0, look.top[0]], [1, look.top[1]]]), r);
+  line(c, [[-a, 0.5], [0, b + 0.5], [a, 0.5]], look.line, 1.5);
+}
+// A small island, asleep in the dark or awake with warm windows.
+function drawIsland(c, kind, lit) {
+  const pick = (day, night) => lit ? day : night;
+  const wallLeft = pick("#fff3dc", "#40305f"), wallRight = pick("#e6c9b0", "#352751"), window = pick("#ffc93f", "#251a3b");
+  const roofLeft = pick("#ff8a66", "#4b3a6e"), roofRight = pick("#d95a55", "#3a2b59"), leaf = pick("#3fae74", "#3b2c5a"), leafDark = pick("#2a8a5e", "#30234b");
+  drawSlab(c, 24, 9, lit ? THEME.meadow : THEME.night);
+  if (kind === "house") {
+    poly(c, [[-12, -2], [0, 4], [0, -10], [-12, -16]], wallLeft); poly(c, [[12, -2], [0, 4], [0, -10], [12, -16]], wallRight);
+    poly(c, [[-14, -15], [0, -8], [2, -21], [-10, -27]], roofLeft, 1); poly(c, [[0, -8], [13, -15], [2, -21]], roofRight, 1);
+    poly(c, [[-8.5, -5], [-4, -2.8], [-4, -8.8], [-8.5, -11]], window); poly(c, [[4, -2.6], [8, -4.6], [8, -10], [4, -8]], window);
+  } else if (kind === "trees") {
+    for (const [x, y, k] of [[-8, -1, 0.85], [8, -2, 0.75], [1, 5, 1.05]]) {
+      line(c, [[x, y], [x, y - 6 * k]], pick("#8a5a48", "#2a1d42"), 2.5);
+      for (const [low, wide] of [[-5, 8], [-12, 6.5], [-18, 5]]) {
+        poly(c, [[x - wide * k, y + low * k], [x, y + (low + 2.5) * k], [x, y + (low - 11) * k]], leaf); poly(c, [[x + wide * k, y + low * k], [x, y + (low + 2.5) * k], [x, y + (low - 11) * k]], leafDark);
+      }
+    }
+  } else if (kind === "lighthouse") {
+    poly(c, [[-7, 0], [0, 3], [0, -27], [-4.5, -27]], wallLeft, 1); poly(c, [[7, 0], [0, 3], [0, -27], [4.5, -27]], wallRight, 1);
+    poly(c, [[-6.2, -8], [0, -5.5], [0, -12], [-5.6, -14]], roofLeft); poly(c, [[6.2, -8], [0, -5.5], [0, -12], [5.6, -14]], roofRight);
+    ellipse(c, 0, -28, 6.5, 2.6); c.fillStyle = roofRight; c.fill();
+    pill(c, -4, -36, 8, 8, 2); c.fillStyle = window; c.fill();
+    poly(c, [[-6, -36], [0, -34], [6, -36], [0, -42]], roofLeft, 1);
+  } else {
+    poly(c, [[-13, -3], [0, 4], [0, -5], [-13, -11]], wallLeft, 1); poly(c, [[13, -3], [0, 4], [0, -5], [13, -11]], wallRight, 1);
+    c.beginPath(); c.ellipse(0, -10, 13, 14, 0, Math.PI, 0); c.ellipse(0, -10, 13, 6, 0, 0, Math.PI); c.closePath();
+    c.fillStyle = linear(c, -13, 0, 13, 0, [[0, pick("#bff0ff", "#4b3a6e")], [1, pick("#4aa7d6", "#352751")]]); c.fill();
+    poly(c, [[-1, -7], [5, -8.5], [4, -19], [0, -23]], window);
+    poly(c, [[-9, -2.6], [-5, -0.5], [-5, -5], [-9, -7.2]], window);
+  }
 }
 function drawChamber(c, route) {
   const a = 52, k = 38, up = 40, col = THEME.routes[route];
@@ -352,6 +451,52 @@ const store = {
   write(state) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { /* Private windows may refuse storage; the game still runs. */ } },
 };
 
+// ---------- Sound. The recipes are the same as in Sources/Audio/SoundSynth.swift ----------
+// Each layer: wave, start pitch, end pitch, delay, seconds, decay, level. For noise the pitch is its brightness, from 0 to 1.
+const SOUNDS = {
+  flow: { peak: 0.07, layers: [["sine", 880, 880, 0, 0.16, 0.05, 1], ["sine", 1760, 1760, 0, 0.09, 0.025, 0.3]] },
+  growth: { peak: 0.11, layers: [["sine", 587.33, 587.33, 0, 0.3, 0.09, 1], ["sine", 880, 880, 0.05, 0.25, 0.08, 0.6]] },
+  pulse: { peak: 0.24, layers: [["sine", 110, 220, 0, 0.5, 0.18, 1], ["noise", 0.5, 0.08, 0, 0.35, 0.1, 0.6], ["sine", 659.25, 659.25, 0.04, 0.4, 0.13, 0.5]] },
+  buy: { peak: 0.2, layers: [["triangle", 440, 660, 0, 0.09, 0.035, 1], ["sine", 990, 990, 0.04, 0.14, 0.04, 0.6]] },
+  switch: { peak: 0.2, layers: [["sine", 420, 700, 0, 0.14, 0.06, 1], ["noise", 0.6, 0.6, 0, 0.03, 0.01, 0.2]] },
+  surge: { peak: 0.28, layers: [["sine", 440, 880, 0, 0.3, 0.12, 1], ["sine", 1108.73, 1108.73, 0.12, 0.3, 0.1, 0.6], ["sine", 1318.51, 1318.51, 0.2, 0.35, 0.12, 0.6]] },
+  send: { peak: 0.22, layers: [["sine", 330, 990, 0, 0.7, 0.4, 1], ["noise", 0.2, 0.7, 0, 0.6, 0.3, 0.3]] },
+  unlock: { peak: 0.28, layers: [["sine", 523.25, 523.25, 0, 0.3, 0.1, 1], ["sine", 659.25, 659.25, 0.09, 0.3, 0.1, 1], ["sine", 783.99, 783.99, 0.18, 0.45, 0.16, 1]] },
+  island: { peak: 0.34, layers: [["sine", 392, 392, 0, 0.9, 0.35, 1], ["sine", 493.88, 493.88, 0.07, 0.9, 0.35, 0.9], ["sine", 587.33, 587.33, 0.14, 0.9, 0.35, 0.9], ["sine", 783.99, 783.99, 0.21, 1, 0.4, 0.9]] },
+  travel: { peak: 0.36, layers: [["sine", 196, 392, 0, 1.2, 0.6, 1], ["noise", 0.1, 0.5, 0, 1, 0.5, 0.4], ["sine", 587.33, 587.33, 0.5, 1, 0.4, 0.7], ["sine", 783.99, 783.99, 0.65, 1.1, 0.45, 0.7]] },
+};
+const RATE = 44100;
+function samples({ peak, layers }) {
+  const mix = new Float64Array(Math.floor(Math.max(...layers.map(l => l[3] + l[4])) * RATE));
+  for (const [wave, from, to, delay, seconds, decay, level] of layers) {
+    const first = Math.floor(delay * RATE), length = Math.floor(seconds * RATE);
+    let turn = 0, smooth = 0;
+    for (let i = 0; i < length && first + i < mix.length; i++) {
+      const time = i / RATE, glide = from + (to - from) * time / seconds; let value;
+      if (wave === "noise") value = smooth += (Math.random() * 2 - 1 - smooth) * glide;
+      else { turn = (turn + glide / RATE) % 1; value = wave === "sine" ? Math.sin(2 * Math.PI * turn) : 4 * Math.abs(turn - 0.5) - 1; }
+      mix[first + i] += value * level * Math.exp(-time / decay) * Math.min(time / 0.002, 1) * Math.min((seconds - time) / 0.006, 1);
+    }
+  }
+  const loudest = mix.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+  return Float32Array.from(mix, v => v / loudest * peak);
+}
+let audio = null, soundOn = true, buffers = {};
+function wakeAudio() { // Browsers allow sound only after a tap.
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context) return;
+  if (!audio) {
+    audio = new Context();
+    for (const [name, recipe] of Object.entries(SOUNDS)) { const data = samples(recipe), b = audio.createBuffer(1, data.length, RATE); b.copyToChannel(data, 0); buffers[name] = b; }
+  }
+  if (audio.state === "suspended") audio.resume();
+}
+function play(name) {
+  if (!audio || !soundOn || document.hidden) return;
+  const source = audio.createBufferSource(); source.buffer = buffers[name]; source.connect(audio.destination); source.start();
+}
+addEventListener("pointerdown", wakeAudio); addEventListener("keydown", wakeAudio);
+
 // ---------- Game ----------
 let works, view;
 function start(state) {
@@ -359,26 +504,48 @@ function start(state) {
   view = {
     time: 0, shownLight: works.state.light, lit: { flow: 0, growth: 0, pulse: 0 }, flash: { flow: 0, growth: 0, pulse: 0 }, lastPacket: { flow: -9, growth: -9, pulse: -9 },
     packets: [], floats: [], rings: [], sparks: [], prismKick: 0, hubKick: 0, toast: null, report: null, bought: { speed: 0, value: 0, capacity: 0 },
+    islands: ISLANDS.map((_, i) => i < works.state.litIslands ? 1 : 0), couriers: [], card: null,
     wantsSwitch: false, hold: null, sinceSave: 0,
   };
   view.lit[works.state.active] = 1;
+  if (works.state.totalEarned === 0) view.card = "intro";
+  document.body.style.background = `linear-gradient(${THEME.skies[(works.state.sky - 1) % THEME.skies.length].map((c, i) => c + [" 0", " 55%", " 100%"][i]).join(",")})`;
   welcomeBack();
 }
 function save() { works.markActive(now()); store.write(works.state); }
 function welcomeBack() {
   const report = works.returnFromAway(now());
   announce(report.unlocked);
-  if (report.away >= 60 && report.earned > 0) view.report = report;
+  if (report.away >= 60 && report.earned > 0 && view.card !== "intro") { view.report = report; view.card = "away"; }
   view.shownLight = works.state.light;
   save();
 }
 function toast(message, color) { view.toast = { message, color, age: 0 }; }
 function announce(routes) {
-  for (const route of routes) { toast(t("unlocked", t(route)), THEME.routes[route].main); view.flash[route] = 1; view.rings.push({ ...PLACE[route], color: THEME.routes[route].main, age: 0, size: 90 }); view.wantsSwitch = true; }
+  for (const route of routes) { play("unlock"); toast(t("unlocked", t(route)), THEME.routes[route].main); view.flash[route] = 1; view.rings.push({ ...PLACE[route], color: THEME.routes[route].main, age: 0, size: 90 }); view.wantsSwitch = true; }
+}
+function lightIsland() {
+  if (!works.hasDarkIsland()) { view.card = "travel"; return; }
+  if (!works.lightIsland()) return;
+  const i = works.state.litIslands - 1;
+  view.couriers.push({ i, age: 0 });
+  view.hubKick = 1; play("send"); save();
+}
+function travel() {
+  if (!works.travel()) return;
+  const state = works.state; save(); start(state); view.card = null;
+  toast(t("welcomeSky", works.state.sky), THEME.light); play("travel");
+}
+function tapCard(p) {
+  const b = view.card === "intro" ? introBox() : reportBox();
+  if (view.card === "away" || view.card === "intro") { play("buy"); view.card = null; return; }
+  if (inside(p, buttonBox(b))) travel(); else if (!inside(p, b)) view.card = null;
 }
 function tapPrism() {
   view.prismKick = 1;
   if (works.switchRoute()) {
+    play(works.isSurging() ? "surge" : "switch");
+    if (works.isSurging()) view.flash[works.state.active] = 1;
     view.wantsSwitch = false;
     view.rings.push({ ...PLACE.prism, y: PLACE.prism.y - 8, color: THEME.routes[works.state.active].main, age: 0, size: 60 });
     save();
@@ -390,6 +557,7 @@ function tapPrism() {
 function buy(upgrade) {
   if (!works.buy(upgrade)) return false;
   view.bought[upgrade] = 1;
+  play("buy");
   const route = ROUTES.find(r => CONFIG.routes[r].boostedBy === upgrade);
   if (works.isUnlocked(route) && works.state.levels[upgrade] % CONFIG.routes[route].boostEvery === 0) {
     toast(t(route) + " " + multiplier(), THEME.routes[route].main);
@@ -430,10 +598,21 @@ function update(dt) {
     p.age += dt;
     if (p.age >= 0.8) {
       view.hubKick = 1;
-      if (p.amount) view.floats.push({ text: "+" + short(p.amount), color: THEME.routes[p.route].bright, age: 0, x: { flow: -34, growth: 34, pulse: 0 }[p.route] });
+      if (p.amount) play(p.route);
+      if (p.amount) view.floats.push({ text: "+" + short(p.amount), color: THEME.routes[p.route].bright, age: 0, x: { flow: -62, growth: 62, pulse: 0 }[p.route] });
     }
   }
   view.packets = view.packets.filter(p => p.age < 0.8);
+  for (const c of view.couriers) if ((c.age += dt) >= 0.8) {
+    const at = ISLANDS[c.i]; play("island");
+    toast(t("islandLit", "+" + Math.round((CONFIG.islandBoost - 1) * 100) + "%"), THEME.light);
+    view.rings.push({ x: at.x, y: at.y, color: THEME.light, age: 0, size: 70 });
+    for (let k = 0; k < 16; k++) { const a = Math.random() * Math.PI * 2, v = 30 + Math.random() * 60; view.sparks.push({ x: at.x, y: at.y - 8, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6 - 40, age: 0, color: THEME.light }); }
+    if (!works.hasDarkIsland()) view.cardSoon = 1.6;
+  }
+  view.couriers = view.couriers.filter(c => c.age < 0.8);
+  if (view.cardSoon > 0 && (view.cardSoon -= dt) <= 0) view.card = "travel";
+  view.islands = view.islands.map((v, i) => { const on = i < works.state.litIslands && !view.couriers.some(c => c.i === i); return on ? v + (1 - v) * (1 - Math.exp(-dt * 4)) : v; });
   const aged = (list, life) => list.filter(o => (o.age += dt) < life);
   view.floats = aged(view.floats, 1.1); view.rings = aged(view.rings, 0.7); view.sparks = aged(view.sparks, 0.8);
   for (const s of view.sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 120 * dt; }
@@ -506,6 +685,10 @@ function label(route) {
     ctx.save(); pill(ctx, x - w / 2, top, w, h, 12); ctx.clip();
     ctx.fillStyle = active ? alpha(col.bright, 0.75) : alpha(col.main, 0.5); ctx.fillRect(x - w / 2, top, w * (fast ? 1 : works.state.progress[route]), h); ctx.restore();
     text(t(route), x, top + h / 2 + 0.5, 14, 700, active ? col.text : "#ffffff", "center", w - 14);
+    // What the route earns with the beam on it. The best one is gold.
+    const best = ROUTES.filter(q => works.isUnlocked(q)).every(q => works.litIncome(q) <= works.litIncome(route));
+    pill(ctx, x - 33, top + h + 3, 66, 18, 9); ctx.fillStyle = "#1c0f33a6"; ctx.fill();
+    text(t("perSecond", short(works.litIncome(route))), x, top + h + 12.5, 12.5, 700, best ? THEME.light : THEME.mist, "center", 58);
     if (active) { pill(ctx, x - w / 2, top, w, h, 12); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.stroke(); }
   } else {
     const amount = short(CONFIG.routes[route].unlockAt);
@@ -519,9 +702,34 @@ function label(route) {
 const gem = () => bake("gem", [-11, -11, 22, 23], drawGem);
 const prismY = () => PLACE.prism.y - 14 + (reduceMotion ? 0 : Math.sin(view.time * 1.6) * 3);
 
+function drawIslandAt({ x, y, kind }, i) {
+  const awake = view.islands[i], isNext = i === works.state.litIslands, ready = isNext && works.canLightIsland();
+  const float = reduceMotion ? 0 : Math.sin(view.time * 1.1 + i * 1.7) * 2;
+  const box = [-31, -48, 62, 78];
+  stamp(shadowSprite(), x, y + 34, 0.62, 0.7, 0.3);
+  if (awake > 0) glow(THEME.light, x, y - 8 + float, 46, 0.55 * awake, 0.9);
+  if (isNext) {
+    const k = ready ? 0.5 + 0.5 * Math.sin(view.time * 6) : 0;
+    ellipse(ctx, x, y + 4 + float, 31 + 3 * k, 17 + 2 * k); ctx.strokeStyle = alpha(THEME.light, ready ? 1 : 0.55); ctx.lineWidth = ready ? 3 : 1.6; ctx.stroke();
+    if (ready) glow(THEME.light, x, y + float, 44, 0.4 + 0.4 * k, 0.8);
+  }
+  stamp(bake("night" + kind, box, c => drawIsland(c, kind, false)), x, y + float);
+  stamp(bake("day" + kind, box, c => drawIsland(c, kind, true)), x, y + float, 1, awake);
+}
+// Shown over a chamber whose rest is over, and while a surge lasts.
+function surgeBadge(route) {
+  const active = works.state.active === route, on = active ? works.isSurging() : works.isRested(route);
+  if (!on) return;
+  const x = PLACE[route].x + (route === "growth" ? -38 : 38), y = PLACE[route].y - 48 + (reduceMotion ? 0 : Math.sin(view.time * 4) * 2);
+  glow(THEME.light, x, y, 30, 0.6);
+  ellipse(ctx, x, y, 15, 15); ctx.fillStyle = THEME.light; ctx.fill();
+  if (active) { ctx.beginPath(); ctx.arc(x, y, 17.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * works.surgeLeft / CONFIG.surgeSeconds); ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.stroke(); }
+  text("×" + CONFIG.surgeBoost, x, y + 0.5, 15, 800, THEME.ink, "center");
+}
+
 function drawWorld() {
   const active = works.state.active;
-  for (const [x, y, s, o] of [[-165, -150, 0.5, 0.22], [160, -190, 0.36, 0.18], [172, 120, 0.42, 0.16], [-172, 150, 0.3, 0.14]]) stamp(bake("far", slabBox(52, 16), c => drawSlab(c, 52, 16)), x, y, s, o);
+  ISLANDS.forEach(drawIslandAt);
   for (const [n, s] of [["emitter", 62], ["prism", 66], ["flow", 82], ["growth", 82], ["pulse", 82], ["hub", 96]]) stamp(shadowSprite(), PLACE[n].x, PLACE[n].y + 44, s / 50, 0.9, s / 50 * 0.5);
   strut(PLACE.emitter, PLACE.prism);
   for (const r of ROUTES) strut(PLACE.prism, PLACE[r]);
@@ -547,23 +755,53 @@ function drawWorld() {
     glow(THEME.routes[p.route].main, at.x, at.y - 5, 22, 0.8);
     stamp(bake("crystal" + p.route, [-9, -40, 18, 42], c => drawCrystal(c, p.route)), at.x, at.y + 5, 0.6);
   }
+  for (const c of view.couriers) {
+    const k = c.age / 0.8, e = k * k * (3 - 2 * k), to = ISLANDS[c.i], x = to.x * e, y = 198 + (to.y - 206) * e - Math.sin(Math.PI * k) * 40;
+    glow(THEME.light, x, y, 46, 1); stamp(gem(), x, y, 1.2);
+  }
   ROUTES.forEach(label);
+  ROUTES.forEach(surgeBadge);
   for (const r of view.rings) { const k = r.age / 0.7, e = 1 - (1 - k) * (1 - k); ellipse(ctx, r.x, r.y, r.size * e, r.size * e * 0.5); ctx.strokeStyle = alpha(r.color, 1 - k); ctx.lineWidth = 5 * (1 - k) + 0.5; ctx.stroke(); }
   for (const s of view.sparks) { ellipse(ctx, s.x, s.y, 2.4 * (1 - s.age / 0.8) + 0.4, 2.4 * (1 - s.age / 0.8) + 0.4); ctx.fillStyle = alpha(s.color, 1 - s.age / 0.8); ctx.fill(); }
-  for (const f of view.floats) { ctx.globalAlpha = Math.min(1, (1.1 - f.age) * 2.5); text(f.text, PLACE.hub.x + f.x, PLACE.hub.y - 34 - f.age * 26, 16, 800, f.color, "center"); ctx.globalAlpha = 1; }
-  if (view.wantsSwitch && !view.report) {
+  for (const f of view.floats) { ctx.globalAlpha = Math.min(1, (1.1 - f.age) * 2.5); text(f.text, PLACE.hub.x + f.x, PLACE.hub.y - 30 - f.age * 22, 16, 800, f.color, "center"); ctx.globalAlpha = 1; }
+  const hint = prismHint();
+  if (hint) {
     const k = (view.time * 0.8) % 1;
     ellipse(ctx, 0, py - 6, 34 + 22 * k, 34 + 22 * k); ctx.strokeStyle = alpha("#ffffff", 1 - k); ctx.lineWidth = 3; ctx.stroke();
-    const y = PLACE.prism.y - 6; ctx.font = FONT(700).replace("SIZE", 14);
-    const w = Math.min(120, ctx.measureText(t("tapPrism")).width);
-    pill(ctx, 48, y - 15, w + 20, 30, 15); ctx.fillStyle = "#ffffff"; ctx.fill(); text(t("tapPrism"), 58, y + 0.5, 14, 700, THEME.ink, "left", 120);
+    const y = PLACE.prism.y - 2; ctx.font = FONT(700).replace("SIZE", 14);
+    const w = Math.min(120, ctx.measureText(hint).width);
+    pill(ctx, 46, y - 15, w + 20, 30, 15); ctx.fillStyle = "#ffffff"; ctx.fill(); text(hint, 56, y + 0.5, 14, 700, THEME.ink, "left", 120);
   }
+}
+// The one hint beside the prism that helps most right now.
+function prismHint() {
+  if (view.card) return null;
+  if (view.wantsSwitch) return t("tapPrism");
+  if (!works.state.knowsSurge && ROUTES.some(r => works.isRested(r))) return t("tapForBoost", "×" + CONFIG.surgeBoost);
+  return null;
+}
+const goalBox = { x: 14, y: 78, w: 362, h: 34 };
+function drawGoal() {
+  const b = goalBox, s = works.state, done = !works.hasDarkIsland(), ready = done || works.canLightIsland();
+  const k = ready ? 0.5 + 0.5 * Math.sin(view.time * 6) : 0;
+  if (ready) glow(THEME.light, 195, b.y + 17, 190, 0.25 + 0.25 * k, 0.25);
+  pill(ctx, b.x, b.y, b.w, b.h, 17); ctx.fillStyle = ready ? THEME.light : "#1c0f3399"; ctx.fill();
+  if (ready) { ctx.strokeStyle = alpha("#ffffff", 0.4 + 0.6 * k); ctx.lineWidth = 2.5; ctx.stroke(); }
+  else {
+    ctx.save(); pill(ctx, b.x, b.y, b.w, b.h, 17); ctx.clip();
+    ctx.fillStyle = "#e09a35"; ctx.fillRect(b.x, b.y, b.w * Math.min(1, s.skyEarned / works.goal()), b.h); ctx.restore();
+  }
+  stamp(bake("goalIcon", [-31, -48, 62, 78], c => drawIsland(c, "lighthouse", true)), b.x + 20, b.y + 24, 0.52);
+  if (ready) { text(t(done ? "flyReady" : "lightIsland"), 205, b.y + 17.5, 16, 800, THEME.ink, "center", 300); return; }
+  text(t("goal", s.litIslands + 1, CONFIG.islandGoals.length), b.x + 38, b.y + 17.5, 15, 700, "#ffffff", "left", 190);
+  text(short(s.skyEarned) + " / " + short(works.goal()), b.x + b.w - 14, b.y + 17.5, 14, 700, "#ffffff", "right", 125);
 }
 function drawHud() {
   const active = works.state.active, col = THEME.routes[active];
   stamp(gem(), 30, 34, 1.25);
   text(short(view.shownLight), 48, 34, 32, 800, "#ffffff", "left", 170);
   text("+" + t("perSecond", short(works.incomePerSec())), 48, 60, 15, 600, THEME.light, "left", 170);
+  drawGoal();
   ctx.font = FONT(800).replace("SIZE", 17);
   const w = Math.min(130, ctx.measureText(t(active)).width) + 40, x = STAGE.width - 16 - w;
   pill(ctx, x, 18, w, 32, 16); ctx.fillStyle = col.main; ctx.fill();
@@ -573,9 +811,9 @@ function drawHud() {
   if (view.toast) {
     const a = view.toast.age, o = Math.min(1, a * 6, (2.6 - a) * 4); ctx.font = FONT(700).replace("SIZE", 15);
     const tw = Math.min(300, ctx.measureText(view.toast.message).width);
-    ctx.globalAlpha = Math.max(0, o); pill(ctx, 195 - tw / 2 - 18, 82, tw + 36, 34, 17); ctx.fillStyle = "#ffffff"; ctx.fill();
-    ellipse(ctx, 195 - tw / 2 - 5, 99, 4.5, 4.5); ctx.fillStyle = view.toast.color; ctx.fill();
-    text(view.toast.message, 195 + 5, 99.5, 15, 700, THEME.ink, "center", 300); ctx.globalAlpha = 1;
+    ctx.globalAlpha = Math.max(0, o); pill(ctx, 195 - tw / 2 - 18, 122, tw + 36, 34, 17); ctx.fillStyle = "#ffffff"; ctx.fill();
+    ellipse(ctx, 195 - tw / 2 - 5, 139, 4.5, 4.5); ctx.fillStyle = view.toast.color; ctx.fill();
+    text(view.toast.message, 195 + 5, 139.5, 15, 700, THEME.ink, "center", 300); ctx.globalAlpha = 1;
   }
 }
 const cardBox = i => ({ x: 12 + i * 124, y: H - STAGE.panel + 8, w: 118, h: 140 });
@@ -607,11 +845,52 @@ function drawPanel() {
     stamp(gem(), mid - w / 2 - 3, b.y + 117, 0.72, can ? 1 : 0.55); text(price, mid + 9, b.y + 117.5, 16, 800, can ? THEME.white : THEME.inkSoft, "center");
   });
 }
+function drawBuyHint() {
+  const s = works.state;
+  if (view.card || s.sky > 1 || !works.canBuy("speed") || UPGRADES.some(u => s.levels[u] > 1)) return;
+  const b = cardBox(0), y = b.y - 24 - Math.abs(Math.sin(view.time * 3)) * 5; ctx.font = FONT(700).replace("SIZE", 14);
+  const w = Math.min(230, ctx.measureText(t("buyHint")).width);
+  pill(ctx, b.x, y - 16, w + 24, 32, 16); ctx.fillStyle = "#ffffff"; ctx.fill(); poly(ctx, [[b.x + 48, y + 14], [b.x + 66, y + 14], [b.x + 57, y + 24]], "#ffffff");
+  text(t("buyHint"), b.x + 12, y + 0.5, 14, 700, THEME.ink, "left", 230);
+}
+// The first card says what the game is about, in four pictures.
+const introRows = () => [
+  [c => stamp(gem(), 0, 0, 1.3), t("introLight")],
+  [c => stamp(bake("iconspeed", [-12, -12, 24, 24], q => ICONS.speed(q, THEME.ink)), 0, 0, 1.1), t("introUpgrade")],
+  [c => stamp(bake("prismflow", [-34, -45, 68, 76], q => drawPrism(q, "flow")), 0, 4, 0.5), t("introPrism")],
+  [c => stamp(bake("dayhouse", [-31, -48, 62, 78], q => drawIsland(q, "house", true)), 0, 6, 0.75), t("introIslands", CONFIG.islandGoals.length)],
+];
+const introBox = () => ({ x: 28, y: H / 2 - 190, w: 334, h: 380 });
+function drawIntro() {
+  const b = introBox(); shade(b);
+  text(t("introTitle"), 195, b.y + 40, 21, 800, THEME.ink, "center", 294);
+  introRows().forEach(([icon, words], i) => {
+    const y = b.y + 92 + i * 56; ctx.save(); ctx.translate(b.x + 46, y); icon(); ctx.restore();
+    text(words, b.x + 82, y, 16, 600, THEME.ink, "left", 236);
+  });
+  cardButton(b, t("start"));
+}
+function drawTravel() {
+  const b = reportBox(); shade(b);
+  text(t("travelTitle"), 195, b.y + 38, 20, 800, THEME.ink, "center", 270);
+  stamp(gem(), 150, b.y + 88, 1.5); text("×" + CONFIG.skyBoost, 172, b.y + 89, 38, 800, THEME.ink, "left", 120);
+  text(t("travelBoost"), 195, b.y + 128, 15, 700, THEME.ink, "center", 280);
+  text(t("travelReset"), 195, b.y + 152, 14, 600, THEME.inkSoft, "center", 280);
+  cardButton(b, t("travel"));
+}
+function shade(b) {
+  ctx.fillStyle = "#1c0f33b3"; ctx.fillRect(0, 0, STAGE.width, H);
+  pill(ctx, b.x, b.y, b.w, b.h, 28); ctx.fillStyle = THEME.card; ctx.fill();
+}
+const buttonBox = b => ({ x: b.x + 45, y: b.y + b.h - 62, w: b.w - 90, h: 46 });
+function cardButton(b, words) {
+  const k = buttonBox(b); pill(ctx, k.x, k.y, k.w, k.h, 18); ctx.fillStyle = THEME.button; ctx.fill();
+  text(words, 195, k.y + 23.5, 18, 800, THEME.ink, "center", 200);
+}
 const reportBox = () => ({ x: 40, y: H / 2 - 125, w: 310, h: 250 });
 function drawReport() {
   const r = view.report, b = reportBox();
-  ctx.fillStyle = "#1c0f33b3"; ctx.fillRect(0, 0, STAGE.width, H);
-  pill(ctx, b.x, b.y, b.w, b.h, 28); ctx.fillStyle = THEME.card; ctx.fill();
+  shade(b);
   text(t("awayTitle"), 195, b.y + 36, 20, 800, THEME.ink, "center", 270);
   text(duration(r.away), 195, b.y + 62, 15, 600, THEME.inkSoft, "center", 270);
   ctx.font = FONT(800).replace("SIZE", 38);
@@ -619,32 +898,39 @@ function drawReport() {
   stamp(gem(), 195 - w / 2 - 8, b.y + 106, 1.5); text(amount, 195 + 14, b.y + 107, 38, 800, THEME.ink, "center", 240);
   const notes = []; if (r.bursts) notes.push(t("bursts", r.bursts)); if (r.capped) notes.push(t("capped", duration(CONFIG.maxOfflineSeconds)));
   notes.forEach((n, i) => text(n, 195, b.y + 143 + i * 20, 14, 600, THEME.inkSoft, "center", 270));
-  pill(ctx, b.x + 45, b.y + 188, b.w - 90, 46, 18); ctx.fillStyle = THEME.button; ctx.fill();
-  text(t("collect"), 195, b.y + 211.5, 18, 800, THEME.ink, "center", 200);
+  cardButton(b, t("collect"));
 }
 function draw() {
   ctx.setTransform(S, 0, 0, S, 0, 0);
-  ctx.fillStyle = linear(ctx, 0, 0, 0, H, [[0, THEME.skyTop], [0.55, THEME.skyMiddle], [1, THEME.skyBottom]]); ctx.fillRect(0, 0, STAGE.width, H);
+  const sky = THEME.skies[(works.state.sky - 1) % THEME.skies.length];
+  ctx.fillStyle = linear(ctx, 0, 0, 0, H, [[0, sky[0]], [0.55, sky[1]], [1, sky[2]]]); ctx.fillRect(0, 0, STAGE.width, H);
   ctx.save(); ctx.translate(STAGE.width / 2, worldY); ctx.scale(worldScale, worldScale);
-  glow("#b77bd6", 0, 0, 260, 0.35); drawWorld(); ctx.restore();
-  drawHud(); drawPanel(); if (view.report) drawReport();
+  glow("#b77bd6", 0, 0, 260, 0.35); glow("#ffb45c", 0, -120, 260, 0.4 * view.islands.reduce((a, b) => a + b, 0) / ISLANDS.length); drawWorld(); ctx.restore();
+  drawHud(); drawPanel(); drawBuyHint();
+  if (view.card) ({ intro: drawIntro, away: drawReport, travel: drawTravel })[view.card]();
 }
 
 // ---------- Input ----------
 const inside = (p, b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 canvas.addEventListener("pointerdown", e => {
   const r = canvas.getBoundingClientRect(), k = STAGE.width / r.width, p = { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k };
-  if (view.report) { view.report = null; return; }
+  if (view.card) { tapCard(p); return; }
+  if (inside(p, goalBox)) { lightIsland(); return; }
   const card = UPGRADES.findIndex((_, i) => inside(p, cardBox(i)));
   if (card >= 0) { const u = UPGRADES[card]; if (buy(u)) { view.hold = { upgrade: u, wait: 0.45 }; canvas.setPointerCapture(e.pointerId); } return; }
   const x = (p.x - STAGE.width / 2) / worldScale, y = (p.y - worldY) / worldScale;
-  if (Math.hypot(x - PLACE.prism.x, y - (PLACE.prism.y - 14)) <= 56) tapPrism();
+  if (Math.hypot(x - PLACE.prism.x, y - (PLACE.prism.y - 14)) <= 56) { tapPrism(); return; }
+  const next = ISLANDS[works.state.litIslands];
+  if (next && works.canLightIsland() && Math.hypot(x - next.x, y - next.y) <= 36) { lightIsland(); return; }
+  // A tap on a chamber points to the prism, which moves the beam.
+  if (ROUTES.some(r => r !== works.state.active && works.isUnlocked(r) && Math.hypot(x - PLACE[r].x, y - PLACE[r].y) <= 50)) view.wantsSwitch = true;
 });
 for (const name of ["pointerup", "pointercancel"]) canvas.addEventListener(name, () => { view.hold = null; });
 canvas.addEventListener("keydown", e => {
-  if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (view.report) view.report = null; else if (!e.repeat) tapPrism(); }
-  else if ("123".includes(e.key)) buy(UPGRADES[e.key - 1]);
+  if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (view.card === "travel") travel(); else if (view.card) view.card = null; else if (!e.repeat) tapPrism(); }
+  else if (e.key === "l") lightIsland(); else if ("123".includes(e.key)) buy(UPGRADES[e.key - 1]);
 });
+document.getElementById("sound").onclick = e => { soundOn = !soundOn; e.target.textContent = soundOn ? "Sound: on" : "Sound: off"; };
 document.getElementById("away").onclick = () => { save(); works.state.lastActiveAt -= 3600; welcomeBack(); };
 document.getElementById("reset").onclick = () => { start(null); };
 

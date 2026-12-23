@@ -29,6 +29,15 @@ enum NumberText {
         "×" + decimal(value, digits: 1)
     }
 
+    static func wholeMultiplier(_ value: Double) -> String {
+        "×" + decimal(value, digits: 0)
+    }
+
+    /// The gain of a multiplier: 1.15 is +15%.
+    static func gain(_ multiplier: Double) -> String {
+        "+" + (multiplier - 1).formatted(.percent.precision(.fractionLength(0)))
+    }
+
     private static func decimal(_ value: Double, digits: Int) -> String {
         value.formatted(.number.precision(.fractionLength(digits)))
     }

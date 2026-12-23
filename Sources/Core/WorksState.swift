@@ -2,6 +2,12 @@
 struct WorksState: Codable, Equatable {
     var light: Double
     var totalEarned: Double
+    /// Light earned under this sky. It lights the islands and is never spent.
+    var skyEarned: Double
+    var sky: Int
+    var litIslands: Int
+    /// The hint about surges stays until the player has used one.
+    var knowsSurge: Bool
     var levels: UpgradeLevels
     var unlockedRoutes: [Route]
     var activeRoute: Route
@@ -13,6 +19,10 @@ struct WorksState: Codable, Equatable {
         WorksState(
             light: 0,
             totalEarned: 0,
+            skyEarned: 0,
+            sky: 1,
+            litIslands: 0,
+            knowsSurge: false,
             levels: UpgradeLevels(speed: config.startLevel, value: config.startLevel, capacity: config.startLevel),
             unlockedRoutes: [.flow],
             activeRoute: .flow,
@@ -29,6 +39,9 @@ struct WorksState: Codable, Equatable {
         var clean = self
         clean.light = sound(light, or: 0)
         clean.totalEarned = max(clean.light, sound(totalEarned, or: 0))
+        clean.skyEarned = min(clean.totalEarned, sound(skyEarned, or: clean.totalEarned))
+        clean.sky = min(config.lastSky, max(1, sky))
+        clean.litIslands = min(config.islandGoals.count, max(0, litIslands))
         for upgrade in Upgrade.allCases {
             clean.levels[upgrade] = min(config.maxLevel, max(config.startLevel, levels[upgrade]))
         }

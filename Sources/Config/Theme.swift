@@ -9,18 +9,39 @@ enum Theme {
         let text: UIColor
     }
 
-    static let skyTop = UIColor(hex: 0x2A1B46)
-    static let skyMiddle = UIColor(hex: 0x4C2F63)
-    static let skyBottom = UIColor(hex: 0x7A4468)
+    /// Top, middle and bottom of each sky. After the last one the first comes again.
+    static let skies: [[UIColor]] = [
+        [UIColor(hex: 0x2A1B46), UIColor(hex: 0x4C2F63), UIColor(hex: 0x7A4468)],
+        [UIColor(hex: 0x10243D), UIColor(hex: 0x1D4A63), UIColor(hex: 0x3C7A80)],
+        [UIColor(hex: 0x2C1331), UIColor(hex: 0x632846), UIColor(hex: 0xB4604A)],
+        [UIColor(hex: 0x101A44), UIColor(hex: 0x33347C), UIColor(hex: 0x7A5AA8)]
+    ]
+    static let dawn = UIColor(hex: 0xFFB45C)
+    static let goalFill = UIColor(hex: 0xE09A35)
     static let haze = UIColor(hex: 0xB77BD6)
     static let shadow = UIColor(hex: 0x1C0F33)
 
-    static let stoneTop = UIColor(hex: 0xE9E1F5)
-    static let stoneTopFar = UIColor(hex: 0xCFC3E6)
-    static let stoneLeftEdge = UIColor(hex: 0xB9A8DA)
-    static let stoneLeft = UIColor(hex: 0xA896CC)
-    static let stoneRightEdge = UIColor(hex: 0x9280BB)
-    static let stoneRight = UIColor(hex: 0x8371AD)
+    /// Colors of a block, each from its far to its near end.
+    struct Stone {
+        let top: [UIColor]
+        let left: [UIColor]
+        let right: [UIColor]
+        let edge: UIColor
+    }
+
+    static let stone = Stone(
+        top: [UIColor(hex: 0xCFC3E6), UIColor(hex: 0xE9E1F5)],
+        left: [UIColor(hex: 0xB9A8DA), UIColor(hex: 0xA896CC)],
+        right: [UIColor(hex: 0x9280BB), UIColor(hex: 0x8371AD)],
+        edge: UIColor.white.faded(0.75)
+    )
+    static let meadow = Stone(top: [UIColor(hex: 0x74CF9B), UIColor(hex: 0xA6ECB4)], left: stone.left, right: stone.right, edge: stone.edge)
+    static let night = Stone(
+        top: [UIColor(hex: 0x413162), UIColor(hex: 0x4B3A6E)],
+        left: [UIColor(hex: 0x352754), UIColor(hex: 0x2F224B)],
+        right: [UIColor(hex: 0x2C1F47), UIColor(hex: 0x271B40)],
+        edge: UIColor.white.faded(0.12)
+    )
     static let plate = UIColor(hex: 0x3A2A58)
     static let ring = UIColor(hex: 0x6B5490)
 
@@ -59,10 +80,18 @@ enum Theme {
     }
 }
 
+/// What stands on an island.
+enum IslandKind: String {
+    case house
+    case trees
+    case lighthouse
+    case dome
+}
+
 /// The stage is always 390 points wide and is scaled to the screen.
 enum Layout {
     static let stageWidth: CGFloat = 390
-    static let hudHeight: CGFloat = 92
+    static let hudHeight: CGFloat = 122
     static let panelHeight: CGFloat = 156
     /// Height the world needs, and how far it sits above the middle of its space.
     static let worldHeight: CGFloat = 516
@@ -76,6 +105,19 @@ enum Layout {
     /// Middle of the floating prism, and how far from it a tap still counts.
     static let prismHeart = CGPoint(x: 0, y: -98)
     static let prismTouchRadius: CGFloat = 56
+
+    struct Island {
+        let place: CGPoint
+        let kind: IslandKind
+    }
+
+    /// The dark islands in the order they are lit.
+    static let islands: [Island] = [
+        Island(place: CGPoint(x: -90, y: -142), kind: .house), Island(place: CGPoint(x: 90, y: -142), kind: .trees),
+        Island(place: CGPoint(x: -158, y: -104), kind: .lighthouse), Island(place: CGPoint(x: 158, y: -104), kind: .dome),
+        Island(place: CGPoint(x: -150, y: -186), kind: .trees), Island(place: CGPoint(x: 150, y: -186), kind: .house),
+        Island(place: CGPoint(x: -162, y: 146), kind: .dome), Island(place: CGPoint(x: 162, y: 146), kind: .lighthouse)
+    ]
 
     static func chamber(_ route: Route) -> CGPoint {
         switch route {

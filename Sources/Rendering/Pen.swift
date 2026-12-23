@@ -13,17 +13,6 @@ struct Pen {
         context.restoreGState()
     }
 
-    func moved(to point: CGPoint, scale: CGFloat, alpha: CGFloat, draw: (Pen) -> Void) {
-        context.saveGState()
-        context.translateBy(x: point.x, y: point.y)
-        context.scaleBy(x: scale, y: scale)
-        context.setAlpha(alpha)
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-        draw(self)
-        context.endTransparencyLayer()
-        context.restoreGState()
-    }
-
     // MARK: Shapes
 
     func fill(_ points: [CGPoint], _ color: UIColor, rounding: CGFloat = 0) {

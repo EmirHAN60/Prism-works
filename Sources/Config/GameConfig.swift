@@ -48,6 +48,26 @@ struct GameConfig {
     /// Unlocked routes without the beam keep working at this share of their speed.
     let unlitShare = 0.2
 
+    // MARK: Surge
+
+    /// A route that rested this long works `surgeBoost` times as fast for a while when the beam comes back.
+    let restSeconds = 30.0
+    let surgeSeconds = 12.0
+    let surgeBoost = 2.0
+    /// Leaving this soon does not use the rest up, so the beam can pass over a route on its way.
+    let surgeGraceSeconds = 1.5
+
+    // MARK: Islands and skies
+
+    /// The purpose: light earned under this sky lights the dark islands, one goal after the other.
+    let islandGoals: [Double] = [60, 400, 4000, 40_000, 500_000, 5_000_000, 40_000_000, 300_000_000]
+    /// Every sky asks for this many times more than the one before.
+    private let goalGrowthPerSky = 20.0
+    /// Every lit island and every finished sky multiplies all income.
+    let islandBoost = 1.15
+    let skyBoost = 2.0
+    let lastSky = 99
+
     // MARK: Time away
 
     /// Time away counts at this share, for every route alike.
@@ -117,6 +137,15 @@ struct GameConfig {
         ratePerSec(level: levels.speed) * rule(route).cadence
     }
 
+    func islandGoal(_ index: Int, sky: Int) -> Double {
+        islandGoals[index] * pow(goalGrowthPerSky, Double(sky - 1))
+    }
+
+    func worldBoost(litIslands: Int, sky: Int) -> Double {
+        pow(islandBoost, Double(litIslands)) * pow(skyBoost, Double(sky - 1))
+    }
+
+    /// Worth of one harvest before the boost from islands and skies.
     func harvestValue(_ route: Route, levels: UpgradeLevels) -> Double {
         let crystals = Double(capacity(level: levels.capacity))
         let crystalValue = valuePerUnit(level: levels.value) * rule(route).crystalWorth

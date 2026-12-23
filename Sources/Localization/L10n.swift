@@ -27,6 +27,42 @@ enum L10n {
         }
     }
 
+    // The first card and the hints.
+    static var introTitle: String { String(localized: "introTitle", defaultValue: "The islands have gone dark") }
+    static var introLight: String { String(localized: "introLight", defaultValue: "Your crystals make light") }
+    static var introUpgrade: String { String(localized: "introUpgrade", defaultValue: "Buy upgrades to make more") }
+    static var introPrism: String { String(localized: "introPrism", defaultValue: "Tap the prism to move the beam") }
+    static var start: String { String(localized: "start", defaultValue: "Start") }
+    static var buyHint: String { String(localized: "buyHint", defaultValue: "Buy this to earn faster") }
+
+    static func introIslands(_ count: Int) -> String {
+        String(localized: "introIslands", defaultValue: "Goal: light all \(String(count)) islands")
+    }
+
+    static func tapForBoost(_ multiplier: String) -> String {
+        String(localized: "tapForBoost", defaultValue: "Tap for \(multiplier)")
+    }
+
+    // Islands and skies.
+    static var lightIsland: String { String(localized: "lightIsland", defaultValue: "Tap to light the island!") }
+    static var flyReady: String { String(localized: "flyReady", defaultValue: "Fly to the next sky!") }
+    static var travelTitle: String { String(localized: "travelTitle", defaultValue: "All islands shine again!") }
+    static var travelBoost: String { String(localized: "travelBoost", defaultValue: "More light for good") }
+    static var travelReset: String { String(localized: "travelReset", defaultValue: "New dark islands. Upgrades start over.") }
+    static var travel: String { String(localized: "travel", defaultValue: "Fly on") }
+
+    static func goal(island: Int, of count: Int) -> String {
+        String(localized: "goal", defaultValue: "Light island \(String(island)) of \(String(count))")
+    }
+
+    static func islandLit(gain: String) -> String {
+        String(localized: "islandLit", defaultValue: "Island lit! \(gain) light")
+    }
+
+    static func welcome(sky: Int) -> String {
+        String(localized: "welcomeSky", defaultValue: "Sky \(String(sky))")
+    }
+
     static var tapPrism: String { String(localized: "tapPrism", defaultValue: "Tap the prism") }
     static var awayTitle: String { String(localized: "awayTitle", defaultValue: "While you were away") }
     static var collect: String { String(localized: "collect", defaultValue: "Collect") }

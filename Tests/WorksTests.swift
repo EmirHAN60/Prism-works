@@ -9,6 +9,10 @@ final class WorksTests: XCTestCase {
         WorksState(
             light: 10_000,
             totalEarned: 100_000,
+            skyEarned: 100_000,
+            sky: 1,
+            litIslands: 0,
+            knowsSurge: false,
             levels: UpgradeLevels(speed: 12, value: 11, capacity: 6),
             unlockedRoutes: Route.allCases,
             activeRoute: .pulse,
@@ -77,16 +81,66 @@ final class WorksTests: XCTestCase {
         XCTAssertEqual(works.state.activeRoute, .flow)
     }
 
+    func testARestedRouteSurgesWhenTheBeamComesBack() {
+        var works = simulation(richState())
+        _ = works.advance(seconds: config.restSeconds)
+        XCTAssertTrue(works.isRested(.flow))
+        XCTAssertFalse(works.isRested(.pulse))
+
+        // From Pulse over Flow to Growth: passing over Flow does not use its rest up.
+        XCTAssertTrue(works.switchRoute())
+        XCTAssertTrue(works.isSurging)
+        XCTAssertTrue(works.switchRoute())
+        XCTAssertEqual(works.state.activeRoute, .growth)
+        XCTAssertTrue(works.isSurging)
+        XCTAssertTrue(works.isRested(.flow))
+
+        // The surge adds as much as its length in extra time, however the time is cut.
+        let before = works.state.progress.growth
+        let speed = config.harvestsPerSec(.growth, levels: works.state.levels)
+        let harvests = works.advance(seconds: 20).harvests.first { $0.route == .growth }?.count ?? 0
+        assertClose(harvests + works.state.progress.growth - before, speed * (20 + config.surgeSeconds))
+        XCTAssertFalse(works.isSurging)
+    }
+
+    func testIslandsAndTravel() {
+        var state = richState()
+        state.skyEarned = config.islandGoal(0, sky: 1)
+        var works = simulation(state)
+        let income = works.incomePerSec
+        XCTAssertFalse(works.travel())
+        XCTAssertTrue(works.lightIsland())
+        XCTAssertFalse(works.lightIsland())
+        assertClose(works.incomePerSec, income * config.islandBoost)
+
+        state.litIslands = config.islandGoals.count
+        works = simulation(state)
+        XCTAssertNil(works.goal)
+        XCTAssertTrue(works.travel())
+        XCTAssertEqual(works.state.sky, 2)
+        XCTAssertEqual(works.state.light, 0)
+        XCTAssertEqual(works.state.levels, UpgradeLevels(speed: 1, value: 1, capacity: 1))
+        XCTAssertEqual(works.state.unlockedRoutes, Route.allCases)
+        XCTAssertEqual(works.goal, config.islandGoal(0, sky: 2))
+        assertClose(works.payout(.flow), config.harvestValue(.flow, levels: works.state.levels) * config.skyBoost)
+    }
+
     func testADamagedSaveIsRepaired() {
         var broken = richState()
         broken.light = -.infinity
         broken.totalEarned = .nan
+        broken.skyEarned = 500
+        broken.sky = -4
+        broken.litIslands = 99
         broken.levels = UpgradeLevels(speed: -3, value: 9999, capacity: 0)
         broken.unlockedRoutes = []
         broken.progress.flow = 7
         let fixed = broken.repaired(config: config, now: 77)
         XCTAssertEqual(fixed.light, 0)
         XCTAssertEqual(fixed.totalEarned, 0)
+        XCTAssertEqual(fixed.skyEarned, 0)
+        XCTAssertEqual(fixed.sky, 1)
+        XCTAssertEqual(fixed.litIslands, config.islandGoals.count)
         XCTAssertEqual(fixed.levels, UpgradeLevels(speed: 1, value: config.maxLevel, capacity: 1))
         XCTAssertEqual(fixed.unlockedRoutes, [.flow])
         XCTAssertEqual(fixed.activeRoute, .flow)
@@ -106,9 +160,9 @@ final class WorksTests: XCTestCase {
     func testAnHourMatchesTheBrowserVersion() {
         let expected: [Int: (total: Double, levels: UpgradeLevels, route: Route)] = [
             60: (114.24, UpgradeLevels(speed: 6, value: 2, capacity: 1), .flow),
-            300: (2412.486414227422, UpgradeLevels(speed: 16, value: 12, capacity: 3), .flow),
-            900: (533_558.8284994885, UpgradeLevels(speed: 41, value: 35, capacity: 13), .growth),
-            3600: (176_001_536.76716125, UpgradeLevels(speed: 68, value: 61, capacity: 23), .growth)
+            300: (3035.639622186211, UpgradeLevels(speed: 17, value: 12, capacity: 4), .flow),
+            900: (905_425.5173157218, UpgradeLevels(speed: 43, value: 38, capacity: 14), .growth),
+            3600: (238_331_271.73569033, UpgradeLevels(speed: 69, value: 63, capacity: 24), .growth)
         ]
         var works = simulation(.new(config: config, now: 0))
         for second in 1..<3601 {

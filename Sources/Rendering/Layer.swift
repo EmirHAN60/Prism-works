@@ -6,12 +6,14 @@ enum Layer {
     static let world: CGFloat = 1
     static let hud: CGFloat = 200
     static let panel: CGFloat = 220
+    static let hints: CGFloat = 230
     static let toast: CGFloat = 260
     static let report: CGFloat = 300
 
     // Inside the world.
     static let haze: CGFloat = 0
-    static let backdrop: CGFloat = 1
+    static let islands: CGFloat = 0.6
+    static let backdrop: CGFloat = 1.5
     static let rails: CGFloat = 2
     static let chamber: CGFloat = 4
     static let hub: CGFloat = 10

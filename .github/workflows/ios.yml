@@ -62,11 +62,11 @@ jobs:
           xcrun simctl boot "$device" || true
           xcrun simctl bootstatus "$device" -b > /dev/null
           xcrun simctl install "$device" "$app"
-          # Starts from a prepared save: route, unlocked routes, levels, Pulse charge, seconds away.
+          # Starts from a prepared save: active route, unlocked routes, levels, light earned, sky, lit islands, seconds away.
           shot() {
-            name=$1; wait=$2; route=$3; open=$4; levels=$5; charge=$6; away=$7; shift 7
+            name=$1; wait=$2; route=$3; open=$4; levels=$5; earned=$6; sky=$7; lit=$8; away=$9; shift 9
             IFS=/ read -r speed value capacity <<< "$levels"
-            save="{\"light\":5200,\"totalEarned\":90000,\"activeRoute\":\"$route\",\"unlockedRoutes\":[$open],\"levels\":{\"speed\":$speed,\"value\":$value,\"capacity\":$capacity},\"progress\":{\"flow\":0.4,\"growth\":0.6,\"pulse\":$charge},\"lastActiveAt\":$(($(date +%s) - away))}"
+            save="{\"light\":5200,\"totalEarned\":$earned,\"skyEarned\":$earned,\"sky\":$sky,\"litIslands\":$lit,\"knowsSurge\":false,\"activeRoute\":\"$route\",\"unlockedRoutes\":[$open],\"levels\":{\"speed\":$speed,\"value\":$value,\"capacity\":$capacity},\"progress\":{\"flow\":0.4,\"growth\":0.6,\"pulse\":0.7},\"lastActiveAt\":$(($(date +%s) - away))}"
             hex=$(printf '%s' "$save" | xxd -p | tr -d '\n')
             xcrun simctl launch --terminate-running-process "$device" com.example.prismworks -prismworks.save "<$hex>" "$@"
             sleep "$wait"
@@ -77,11 +77,12 @@ jobs:
           xcrun simctl launch "$device" com.example.prismworks
           sleep 15
           xcrun simctl io "$device" screenshot "$RUNNER_TEMP/shots/1-start.png"
-          shot 2-growth 9 growth '"flow","growth"' 8/7/2 0.7 0
-          shot 3-pulse 9 pulse "$all" 20/19/7 0.7 0
-          shot 4-away-turkish 9 pulse "$all" 20/19/7 0.7 40000 -AppleLanguages "(tr)" -AppleLocale tr_TR
-          shot 5-german 9 flow "$all" 30/29/10 0.7 0 -AppleLanguages "(de)" -AppleLocale de_DE
-          shot 6-korean-falls-back-to-english 9 flow "$all" 30/29/10 0.7 0 -AppleLanguages "(ko)" -AppleLocale ko_KR
+          shot 2-goal-reached 9 growth '"flow","growth"' 8/7/2 700 1 1 0
+          shot 3-islands-and-boost 45 pulse "$all" 20/19/7 9000 1 3 0
+          shot 4-all-lit 9 flow "$all" 60/57/22 900000000 1 8 0
+          shot 5-away-turkish 9 pulse "$all" 20/19/7 90000 1 4 40000 -AppleLanguages "(tr)" -AppleLocale tr_TR
+          shot 6-second-sky-german 9 flow "$all" 30/29/10 2000000 2 5 0 -AppleLanguages "(de)" -AppleLocale de_DE
+          shot 7-korean-falls-back-to-english 9 flow "$all" 30/29/10 40000 3 2 0 -AppleLanguages "(ko)" -AppleLocale ko_KR
 
       # Lets tools that can read logs, but not download artifacts, see the pictures.
       - name: Print small screenshots to the log

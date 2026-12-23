@@ -76,6 +76,30 @@ enum Textures {
         return node
     }
 
+    /// The triangle that stands for a video.
+    static func playMark(size: CGFloat, color: UIColor) -> SKSpriteNode {
+        let node = sprite("play-mark", box: CGRect(x: -6, y: -6, width: 12, height: 12), scale: 6) { pen in
+            pen.fill([pt(-4, -5), pt(5, 0), pt(-4, 5)], .white)
+        }
+        node.setScale(size / 10)
+        node.color = color
+        node.colorBlendFactor = 1
+        return node
+    }
+
+    static func gear() -> SKSpriteNode {
+        sprite("gear", box: CGRect(x: -18, y: -18, width: 36, height: 36)) { pen in
+            pen.ellipse(.zero, 17, 17, Theme.shadow.faded(0.6))
+            for tooth in 0..<8 {
+                let angle = CGFloat(tooth) * .pi / 4
+                let way = pt(cos(angle), sin(angle))
+                pen.line([pt(way.x * 6, way.y * 6), pt(way.x * 9.5, way.y * 9.5)], Theme.mist, width: 3)
+            }
+            pen.ellipse(.zero, 7, 7, Theme.mist)
+            pen.ellipse(.zero, 3.2, 3.2, Theme.shadow)
+        }
+    }
+
     /// A soft additive light.
     static func glow(_ color: UIColor, name: String, radius: CGFloat) -> SKSpriteNode {
         let node = sprite("glow-\(name)", box: CGRect(x: -50, y: -50, width: 100, height: 100), scale: 2) { pen in

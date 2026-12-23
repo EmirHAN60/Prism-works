@@ -1,0 +1,36 @@
+{
+  "identifier" : "7C21D5E4",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : false,
+      "internalID" : "6600000001",
+      "localizations" : [
+        {
+          "description" : "Removes the ads after islands, forever.",
+          "displayName" : "Remove Ads",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "Adalardan sonraki reklamları kalıcı olarak kaldırır.",
+          "displayName" : "Reklamları Kaldır",
+          "locale" : "tr"
+        }
+      ],
+      "productID" : "com.example.prismworks.removeads",
+      "referenceName" : "Remove Ads",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA"
+  },
+  "subscriptionGroups" : [],
+  "version" : {
+    "major" : 2,
+    "minor" : 0
+  }
+}

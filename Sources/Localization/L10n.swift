@@ -63,6 +63,37 @@ enum L10n {
         String(localized: "welcomeSky", defaultValue: "Sky \(String(sky))")
     }
 
+    // Videos, ads and the purchase.
+    static var next: String { String(localized: "next", defaultValue: "Continue") }
+    static var removeAds: String { String(localized: "removeAds", defaultValue: "Remove ads") }
+    static var removeAdsNote: String {
+        String(localized: "removeAdsNote", defaultValue: "Removes the ads after islands. Videos you choose to watch stay.")
+    }
+    static var restore: String { String(localized: "restore", defaultValue: "Restore purchases") }
+    static var privacy: String { String(localized: "privacy", defaultValue: "Privacy choices") }
+    static var cancel: String { String(localized: "cancel", defaultValue: "Cancel") }
+    static var ok: String { String(localized: "ok", defaultValue: "OK") }
+    static var adsRemoved: String { String(localized: "adsRemoved", defaultValue: "Ads are removed. Thank you!") }
+    static var nothingToRestore: String { String(localized: "nothingToRestore", defaultValue: "No earlier purchase was found.") }
+    static var purchasePending: String { String(localized: "purchasePending", defaultValue: "The purchase is waiting for approval.") }
+    static var purchaseFailed: String { String(localized: "purchaseFailed", defaultValue: "That didn’t work. Please try again later.") }
+
+    static func removeAds(price: String) -> String {
+        String(localized: "removeAdsPrice", defaultValue: "Remove ads (\(price))")
+    }
+
+    static func videoBoost(_ multiplier: String, duration: String) -> String {
+        String(localized: "videoBoost", defaultValue: "\(multiplier) light for \(duration)")
+    }
+
+    static func videoCollect(_ multiplier: String) -> String {
+        String(localized: "videoCollect", defaultValue: "Collect \(multiplier)")
+    }
+
+    static func boostStarted(_ multiplier: String) -> String {
+        String(localized: "boostStarted", defaultValue: "\(multiplier) light is on!")
+    }
+
     static var tapPrism: String { String(localized: "tapPrism", defaultValue: "Tap the prism") }
     static var awayTitle: String { String(localized: "awayTitle", defaultValue: "While you were away") }
     static var collect: String { String(localized: "collect", defaultValue: "Collect") }

@@ -26,9 +26,11 @@ final class GameScene: SKScene {
     private let toast = ToastNode()
     private let goalBar = GoalBar()
     private let buyHint = BuyHint()
+    private let corners: CornerButtons
     private var card: CardNode?
     private let sound = SoundPlayer()
     private let haptics = Haptics()
+    private let monetization: Monetization
     private var insets = (top: CGFloat(0), bottom: CGFloat(0))
     private var stageHeight: CGFloat = 844
 
@@ -39,6 +41,13 @@ final class GameScene: SKScene {
     private var lastFrame: TimeInterval?
     /// While the app is in the background only `welcomeBack` pays, so no second counts twice.
     private var isAway = false
+    /// The works stand still while an ad covers them.
+    private var isShowingAd = false
+    /// A finger already on its way down must not press a button that just appeared.
+    private static let cardDelay = 0.4
+    #if DEBUG
+    private var demo = DebugDemo.fromLaunchArguments()
+    #endif
 
     init(config: GameConfig, store: SaveStore, size: CGSize) {
         self.config = config
@@ -48,6 +57,8 @@ final class GameScene: SKScene {
         shownLight = state.light
         world = WorldNode(config: config, state: state)
         panel = UpgradePanel(config: config)
+        corners = CornerButtons(config: config)
+        monetization = Monetization(game: config, identifiers: .current)
         super.init(size: size)
         scaleMode = .resizeFill
         backgroundColor = Theme.skies[0][1]
@@ -60,8 +71,9 @@ final class GameScene: SKScene {
         toast.zPosition = Layer.toast
         goalBar.zPosition = Layer.hud + 5
         buyHint.zPosition = Layer.hints
+        corners.zPosition = Layer.panel
         buyHint.isHidden = true
-        for node in [sky, world, hud, goalBar, panel, buyHint, toast] { stage.addChild(node) }
+        for node in [sky, world, hud, goalBar, panel, corners, buyHint, toast] { stage.addChild(node) }
         showSky()
         listenToWorld()
         addChild(stage)
@@ -81,7 +93,9 @@ final class GameScene: SKScene {
         if simulation.state.totalEarned == 0 {
             present(IntroCard(config: config, coveredSize: coveredSize))
         }
-        welcomeBack()
+        welcomeBack(showsReport: true)
+        monetization.consent.onQuestionReady = { [weak self] in self?.askForConsent() }
+        monetization.start()
     }
 
     /// Shows the colors of the current sky.
@@ -121,6 +135,7 @@ final class GameScene: SKScene {
         goalBar.position = CGPoint(x: Layout.stageWidth / 2, y: top - 95)
         panel.position = CGPoint(x: 0, y: bottom)
         buyHint.position = CGPoint(x: 71, y: bottom + Layout.panelHeight - 6)
+        corners.position = CGPoint(x: 0, y: bottom + Layout.panelHeight + 18)
 
         let ceiling = top - Layout.hudHeight
         let floor = bottom + Layout.panelHeight
@@ -137,10 +152,11 @@ final class GameScene: SKScene {
     // MARK: Time
 
     override func update(_ currentTime: TimeInterval) {
-        guard !isAway else { return }
+        guard !isAway, !isShowingAd else { return }
         // Time comes from the frame clock, so changing the device clock while playing does nothing.
         let seconds = lastFrame.map { min(Self.longestFrame, max(0, currentTime - $0)) } ?? 0
         lastFrame = currentTime
+        card?.age += seconds
 
         let result = simulation.advance(seconds: seconds)
         for harvest in result.harvests { world.showHarvest(harvest) }
@@ -153,6 +169,10 @@ final class GameScene: SKScene {
         goalBar.update(simulation: simulation, seconds: seconds)
         world.update(simulation: simulation, seconds: seconds, hintText: prismHint)
         buyHint.isHidden = !wantsBuyHint
+        corners.show(secondsLeft: simulation.videoBoostSecondsLeft, isOffered: isBoostOffered)
+        #if DEBUG
+        runDemo()
+        #endif
 
         secondsSinceSave += seconds
         if secondsSinceSave >= config.secondsBetweenSaves { save() }
@@ -180,7 +200,8 @@ final class GameScene: SKScene {
     }
 
     @objc private func appDidBecomeActive() {
-        welcomeBack()
+        // After an ad, `finishAd` does this.
+        if !isShowingAd { welcomeBack(showsReport: true) }
     }
 
     private func save() {
@@ -190,15 +211,15 @@ final class GameScene: SKScene {
     }
 
     /// Pays for the time away. Running it twice pays only once, because `lastActiveAt` has moved on.
-    private func welcomeBack() {
+    private func welcomeBack(showsReport: Bool) {
         isAway = false
         lastFrame = nil
         let report = simulation.returnFromAway(now: Date().timeIntervalSince1970)
         shownLight = simulation.state.light
         announce(report.unlocked)
         // A new player who has not read the start card yet keeps it.
-        if report.awaySeconds >= config.awayReportAfterSeconds, report.earned > 0, !(card is IntroCard) {
-            present(AwayCard(report: report, config: config, coveredSize: coveredSize))
+        if showsReport, report.awaySeconds >= config.awayReportAfterSeconds, report.earned > 0, !(card is IntroCard) {
+            present(AwayCard(report: report, hasVideo: monetization.isVideoReady, config: config, coveredSize: coveredSize))
         }
         save()
     }
@@ -262,12 +283,35 @@ final class GameScene: SKScene {
     private func islandLit() {
         sound.play(.island)
         haptics.success()
-        toast.show(L10n.islandLit(gain: NumberText.gain(config.islandBoost)), color: Theme.light)
-        guard !simulation.hasDarkIsland else { return }
-        run(.sequence([.wait(forDuration: 1.6), .run { [weak self] in
-            guard let self, card == nil, !simulation.hasDarkIsland else { return }
-            present(TravelCard(config: config, coveredSize: coveredSize))
+        // A moment to see the island shine, then the card that tells what it brought.
+        run(.sequence([.wait(forDuration: 0.9), .run { [weak self] in
+            guard let self, card == nil else { return }
+            let price = isAdDue ? monetization.store.price : nil
+            present(IslandCard(
+                state: simulation.state, hasVideo: isBoostOffered, removeAdsPrice: price, config: config, coveredSize: coveredSize
+            ))
         }]))
+    }
+
+    /// Goes on from the card of a lit island. This is the only place where an ad comes without being asked for.
+    private func leaveIsland() {
+        guard isAdDue, let presenter else {
+            sound.play(.buy)
+            afterIsland()
+            return
+        }
+        beginAd()
+        monetization.showInterstitial(from: presenter) { [weak self] in
+            self?.finishAd()
+            self?.afterIsland()
+        }
+    }
+
+    private func afterIsland() {
+        closeCard()
+        if !simulation.hasDarkIsland {
+            present(TravelCard(config: config, coveredSize: coveredSize))
+        }
     }
 
     private func travel() {
@@ -287,26 +331,148 @@ final class GameScene: SKScene {
         toast.show(L10n.welcome(sky: simulation.state.sky), color: Theme.light)
     }
 
+    // MARK: Videos, ads and the menu
+
+    private var presenter: UIViewController? {
+        guard let root = view?.window?.rootViewController, root.presentedViewController == nil else { return nil }
+        return root
+    }
+
+    private var isBoostOffered: Bool {
+        simulation.hasLit(config.firstVideoIsland) && !simulation.isVideoBoosted && monetization.isVideoReady
+    }
+
+    private var isAdDue: Bool {
+        simulation.hasLit(config.firstAdIsland) && monetization.isInterstitialDue
+    }
+
+    private func beginAd() {
+        save()
+        hold = nil
+        isShowingAd = true
+    }
+
+    private func finishAd() {
+        isShowingAd = false
+        welcomeBack(showsReport: false)
+    }
+
+    /// Plays a video. The reward depends on the card it was started from, and comes only for a watched video.
+    private func watchVideo(from shown: CardNode?) {
+        guard let presenter else { return }
+        guard monetization.isVideoReady else {
+            toast.show(L10n.purchaseFailed, color: Theme.light)
+            return
+        }
+        beginAd()
+        monetization.showVideo(from: presenter) { [weak self] isEarned in
+            guard let self else { return }
+            finishAd()
+            guard isEarned else { return }
+            if let away = shown as? AwayCard {
+                collectAgain(away.report)
+            } else {
+                startBoost()
+                if shown is IslandCard { afterIsland() }
+            }
+            save()
+        }
+    }
+
+    private func collectAgain(_ report: AwayReport) {
+        let extra = report.earned * (config.videoBoost - 1)
+        closeCard()
+        sound.play(.unlock)
+        haptics.success()
+        toast.show("+" + NumberText.short(extra), color: Theme.light)
+        announce(simulation.addLight(extra))
+    }
+
+    private func startBoost() {
+        simulation.startVideoBoost()
+        sound.play(.surge)
+        haptics.success()
+        toast.show(L10n.boostStarted(NumberText.wholeMultiplier(config.videoBoost)), color: Theme.light)
+    }
+
+    private func openMenu() {
+        guard let presenter else { return }
+        monetization.store.loadProduct()
+        GameMenu(monetization: monetization, presenter: presenter).show()
+    }
+
+    /// Only some countries need this. It waits until no card is open.
+    private func askForConsent() {
+        guard card == nil, !isShowingAd, let presenter else { return }
+        monetization.consent.ask(from: presenter)
+    }
+
+    #if DEBUG
+    private func runDemo() {
+        switch demo {
+        case nil:
+            return
+        case .menu:
+            guard presenter != nil else { return }
+            openMenu()
+        case .boost:
+            startBoost()
+        case .island:
+            guard isBoostOffered else { return }
+            lightIsland()
+        case .video:
+            guard isBoostOffered else { return }
+            watchVideo(from: nil)
+        case .ad:
+            guard isAdDue else { return }
+            leaveIsland()
+        }
+        demo = nil
+    }
+    #endif
+
     // MARK: Cards
 
     private func present(_ newCard: CardNode) {
         card?.removeFromParent()
+        hold = nil
         newCard.position = middle
         newCard.zPosition = Layer.report
         stage.addChild(newCard)
         card = newCard
     }
 
-    private func tap(_ shown: CardNode, at point: CGPoint) {
-        let isTravel = shown is TravelCard
-        // The travel card starts something new, so only its button does that and a tap beside it closes it.
-        if isTravel, !shown.isButton(at: point), shown.isInside(point) { return }
-        shown.removeFromParent()
+    private func closeCard() {
+        card?.removeFromParent()
         card = nil
-        if isTravel, shown.isButton(at: point) {
+    }
+
+    private func tap(_ shown: CardNode, at point: CGPoint) {
+        guard shown.age >= Self.cardDelay else { return }
+        guard let action = shown.action(at: point) else {
+            // The travel card starts something new, so a tap beside it closes it. The start card closes with any tap.
+            if shown is IntroCard || (shown is TravelCard && !shown.isInside(point)) { leave(shown) }
+            return
+        }
+        switch action {
+        case .goOn: leave(shown)
+        case .watchVideo: watchVideo(from: shown)
+        case .buyRemoveAds:
+            guard let presenter else { return }
+            GameMenu(monetization: monetization, presenter: presenter).buy()
+        case .travel:
+            closeCard()
             travel()
+        }
+    }
+
+    private func leave(_ shown: CardNode) {
+        if shown is IslandCard {
+            leaveIsland()
         } else {
             sound.play(.buy)
+            closeCard()
+            askForConsent()
         }
     }
 
@@ -321,13 +487,17 @@ final class GameScene: SKScene {
     // MARK: Touches
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = touches.first else { return }
+        guard let touch = touches.first, !isShowingAd else { return }
         if let card {
             tap(card, at: touch.location(in: card))
         } else if goalBar.isHit(at: touch.location(in: goalBar)) {
             lightIsland()
         } else if let upgrade = panel.upgrade(at: touch.location(in: panel)) {
             if buy(upgrade) { hold = Hold(upgrade: upgrade, secondsLeft: Self.holdDelay) }
+        } else if corners.isGear(at: touch.location(in: corners)) {
+            openMenu()
+        } else if corners.isOffer(at: touch.location(in: corners)) {
+            watchVideo(from: nil)
         } else if world.isPrism(at: touch.location(in: world)) {
             tapPrism()
         } else if simulation.canLightIsland, world.isIsland(simulation.state.litIslands, at: touch.location(in: world)) {

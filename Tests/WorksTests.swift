@@ -13,6 +13,7 @@ final class WorksTests: XCTestCase {
             sky: 1,
             litIslands: 0,
             knowsSurge: false,
+            videoBoostSecondsLeft: 0,
             levels: UpgradeLevels(speed: 12, value: 11, capacity: 6),
             unlockedRoutes: Route.allCases,
             activeRoute: .pulse,
@@ -125,8 +126,59 @@ final class WorksTests: XCTestCase {
         assertClose(works.payout(.flow), config.harvestValue(.flow, levels: works.state.levels) * config.skyBoost)
     }
 
+    func testAVideoDoublesTheLight() {
+        var works = simulation(richState())
+        _ = works.advance(seconds: config.restSeconds)
+        let income = works.incomePerSec
+        works.startVideoBoost()
+        assertClose(works.incomePerSec, income * config.videoBoost)
+
+        // It multiplies with a surge, and it does not matter how the time is cut.
+        XCTAssertTrue(works.switchRoute())
+        XCTAssertTrue(works.isSurging)
+        var small = works
+        _ = works.advance(seconds: 700)
+        for _ in 0..<7000 { _ = small.advance(seconds: 0.1) }
+        assertClose(works.state.totalEarned, 155_389.3797300307)
+        XCTAssertEqual(small.state.totalEarned, works.state.totalEarned, accuracy: works.state.totalEarned * 0.001)
+        XCTAssertFalse(works.isVideoBoosted)
+
+        // Time away neither uses it up nor is doubled by it.
+        var state = richState()
+        state.videoBoostSecondsLeft = 300
+        var away = simulation(state)
+        var plain = simulation(richState())
+        assertClose(away.returnFromAway(now: 8200).earned, plain.returnFromAway(now: 8200).earned)
+        XCTAssertEqual(away.videoBoostSecondsLeft, 300)
+
+        var fresh = simulation(.new(config: config, now: 0))
+        XCTAssertEqual(fresh.addLight(300), [.growth])
+        XCTAssertEqual(fresh.state.skyEarned, 300)
+    }
+
+    func testAdsKeepTheirDistance() {
+        var pacing = AdPacing(config: config)
+        XCTAssertTrue(pacing.isAdDue(at: 10))
+        pacing.adShown(at: 10)
+        XCTAssertFalse(pacing.isAdDue(at: 9 + config.secondsBetweenAds))
+        XCTAssertTrue(pacing.isAdDue(at: 10 + config.secondsBetweenAds))
+        var state = richState()
+        state.litIslands = config.firstAdIsland - 1
+        XCTAssertFalse(simulation(state).hasLit(config.firstAdIsland))
+        state.sky = 2
+        XCTAssertTrue(simulation(state).hasLit(config.firstAdIsland))
+    }
+
+    func testASaveFromBeforeTheVideosStillLoads() throws {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(richState())) as? [String: Any])
+        XCTAssertNotNil(object.removeValue(forKey: "videoBoostSecondsLeft"))
+        let old = try JSONDecoder().decode(WorksState.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(old.repaired(config: config, now: 5000), richState())
+    }
+
     func testADamagedSaveIsRepaired() {
         var broken = richState()
+        broken.videoBoostSecondsLeft = 1e9
         broken.light = -.infinity
         broken.totalEarned = .nan
         broken.skyEarned = 500
@@ -140,6 +192,7 @@ final class WorksTests: XCTestCase {
         XCTAssertEqual(fixed.totalEarned, 0)
         XCTAssertEqual(fixed.skyEarned, 0)
         XCTAssertEqual(fixed.sky, 1)
+        XCTAssertEqual(fixed.videoBoostSecondsLeft, config.videoBoostSeconds)
         XCTAssertEqual(fixed.litIslands, config.islandGoals.count)
         XCTAssertEqual(fixed.levels, UpgradeLevels(speed: 1, value: config.maxLevel, capacity: 1))
         XCTAssertEqual(fixed.unlockedRoutes, [.flow])

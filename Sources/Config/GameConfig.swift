@@ -68,6 +68,16 @@ struct GameConfig {
     let skyBoost = 2.0
     let lastSky = 99
 
+    // MARK: Videos and ads
+
+    /// A video the player chooses to watch doubles the light for a while, or doubles what came in while away.
+    let videoBoost = 2.0
+    let videoBoostSeconds = 600.0
+    /// Videos are offered from the first lit island on, ads after islands from the third.
+    let firstVideoIsland = 1
+    let firstAdIsland = 3
+    let secondsBetweenAds = 240.0
+
     // MARK: Time away
 
     /// Time away counts at this share, for every route alike.

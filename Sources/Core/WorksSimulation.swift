@@ -36,8 +36,8 @@ struct WorksSimulation {
 
     /// Harvests per second right now.
     func currentHarvestsPerSec(_ route: Route) -> Double {
-        let boost = route == state.activeRoute && isSurging ? config.surgeBoost : 1
-        return config.harvestsPerSec(route, levels: state.levels) * share(route) * boost
+        let surge = route == state.activeRoute && isSurging ? config.surgeBoost : 1
+        return config.harvestsPerSec(route, levels: state.levels) * share(route) * surge * videoFactor
     }
 
     /// Light from one harvest, with the boost from islands and skies.
@@ -47,7 +47,7 @@ struct WorksSimulation {
 
     /// What a route earns per second with the beam on it, without a surge.
     func litIncome(_ route: Route) -> Double {
-        config.harvestsPerSec(route, levels: state.levels) * payout(route)
+        config.harvestsPerSec(route, levels: state.levels) * payout(route) * videoFactor
     }
 
     var incomePerSec: Double {
@@ -80,22 +80,32 @@ struct WorksSimulation {
         var harvests: [Harvest] = []
         let surged = min(seconds, surgeSecondsLeft)
         surgeSecondsLeft -= surged
+        let boosted = min(seconds, videoBoostSecondsLeft)
+        state.videoBoostSecondsLeft = videoBoostSecondsLeft - boosted
+        let videoExtra = config.videoBoost - 1
         for route in state.unlockedRoutes {
             let isActive = route == state.activeRoute
             rest[route] = isActive ? 0 : min(config.restSeconds, rest[route] + seconds)
-            let time = seconds + (isActive ? surged * (config.surgeBoost - 1) : 0)
+            // A surge and a video boost multiply each other for as long as both last.
+            let surgeExtra = isActive ? config.surgeBoost - 1 : 0
+            var time = seconds + boosted * videoExtra + surged * surgeExtra
+            time += min(boosted, surged) * videoExtra * surgeExtra
             let speed = config.harvestsPerSec(route, levels: state.levels) * share(route)
             let filled = state.progress[route] + time * speed
             let count = filled.rounded(.down)
             state.progress[route] = filled - count
             guard count > 0 else { continue }
             let amount = count * payout(route)
-            state.light += amount
-            state.totalEarned += amount
-            state.skyEarned += amount
+            earn(amount)
             harvests.append(Harvest(route: route, count: count, amount: amount))
         }
         return StepResult(harvests: harvests, unlocked: unlockReachedRoutes())
+    }
+
+    private mutating func earn(_ amount: Double) {
+        state.light += amount
+        state.totalEarned += amount
+        state.skyEarned += amount
     }
 
     private mutating func unlockReachedRoutes() -> [Route] {
@@ -116,7 +126,11 @@ struct WorksSimulation {
         let counted = min(away, config.maxOfflineSeconds)
         markActive(now: now)
         surgeSecondsLeft = 0
+        // A video boost waits for the player to come back.
+        let boost = state.videoBoostSecondsLeft
+        state.videoBoostSecondsLeft = 0
         let result = advance(seconds: counted * config.offlineEfficiency)
+        state.videoBoostSecondsLeft = boost
         let bursts = result.harvests.first { $0.route == .pulse }?.count ?? 0
         return AwayReport(
             awaySeconds: away,
@@ -160,6 +174,27 @@ struct WorksSimulation {
         state.progress = fresh.progress
         surgeSecondsLeft = 0
         return true
+    }
+
+    // MARK: Videos
+
+    var videoBoostSecondsLeft: Double { state.videoBoostSecondsLeft ?? 0 }
+    var isVideoBoosted: Bool { videoBoostSecondsLeft > 0 }
+    private var videoFactor: Double { isVideoBoosted ? config.videoBoost : 1 }
+
+    /// Whether the player has ever lit this many islands under one sky.
+    func hasLit(_ count: Int) -> Bool {
+        state.sky > 1 || state.litIslands >= count
+    }
+
+    mutating func startVideoBoost() {
+        state.videoBoostSecondsLeft = config.videoBoostSeconds
+    }
+
+    /// The reward for a video on the summary after a break. Returns the routes it opened.
+    mutating func addLight(_ amount: Double) -> [Route] {
+        earn(amount)
+        return unlockReachedRoutes()
     }
 
     // MARK: Upgrades

@@ -1,25 +1,52 @@
 import SpriteKit
 
-/// A card in the middle of the screen over a dark shade, with one button.
-class CardNode: SKNode {
-    let size: CGSize
-    private let button = RoundedBox(size: CGSize(width: 10, height: 10), radius: 5, color: Theme.light)
-    private let buttonSize: CGSize
+/// What a button on a card does.
+enum CardAction {
+    /// Closes the card and goes on with the game.
+    case goOn
+    case watchVideo
+    case travel
+    case buyRemoveAds
+}
 
-    init(size: CGSize, buttonText: String, coveredSize: CGSize) {
-        self.size = size
-        buttonSize = CGSize(width: size.width - 90, height: 46)
+struct CardButton {
+    enum Style {
+        case gold
+        case plain
+        /// Only words, for the least important choice.
+        case link
+    }
+
+    let text: String
+    let action: CardAction
+    var style = Style.gold
+    var hasPlayMark = false
+
+    fileprivate var height: CGFloat { style == .link ? 30 : 46 }
+}
+
+/// A card in the middle of the screen over a dark shade, with one or more buttons below its content.
+class CardNode: SKNode {
+    static let width: CGFloat = 310
+    let size: CGSize
+    /// Seconds since the card appeared.
+    var age = 0.0
+    private var places: [(action: CardAction, frame: CGRect)] = []
+
+    init(width: CGFloat = CardNode.width, contentHeight: CGFloat, buttons: [CardButton], coveredSize: CGSize) {
+        let gap: CGFloat = 8
+        size = CGSize(width: width, height: contentHeight + buttons.reduce(0) { $0 + $1.height + gap } + 8)
         super.init()
         let shade = SKSpriteNode(color: Theme.shadow.faded(0.7), size: coveredSize)
         let card = RoundedBox(size: size, radius: 28, color: Theme.card)
         card.zPosition = 1
         addChild(shade)
         addChild(card)
-        button.resize(to: buttonSize, radius: 18)
-        button.position = CGPoint(x: 0, y: -size.height / 2 + 39)
-        button.zPosition = 2
-        addChild(button)
-        addText(buttonText, size: 18, weight: .heavy, color: Theme.ink, y: button.position.y)
+        var top = size.height / 2 - contentHeight
+        for button in buttons {
+            add(button, top: top)
+            top -= button.height + gap
+        }
     }
 
     @available(*, unavailable)
@@ -27,14 +54,45 @@ class CardNode: SKNode {
         fatalError("Cards are created in code")
     }
 
+    private func add(_ button: CardButton, top: CGFloat) {
+        let frame = CGRect(x: 30 - size.width / 2, y: top - button.height, width: size.width - 60, height: button.height)
+        places.append((button.action, frame))
+        let isLink = button.style == .link
+        if !isLink {
+            let box = RoundedBox(size: frame.size, radius: 18, color: button.style == .gold ? Theme.light : Theme.track)
+            box.position = CGPoint(x: 0, y: frame.midY)
+            box.zPosition = 2
+            addChild(box)
+        }
+        let label = TextLabel(
+            size: isLink ? 14 : 17,
+            weight: isLink ? .bold : .heavy,
+            color: isLink ? Theme.inkSoft : Theme.ink,
+            align: .center,
+            maxWidth: frame.width - (button.hasPlayMark ? 56 : 24)
+        )
+        label.show(button.text)
+        label.position = CGPoint(x: button.hasPlayMark ? 9 : 0, y: frame.midY)
+        label.zPosition = 3
+        addChild(label)
+        guard button.hasPlayMark else { return }
+        let mark = Textures.playMark(size: 15, color: Theme.ink)
+        mark.position = CGPoint(x: -label.textWidth / 2 - 7, y: frame.midY)
+        mark.zPosition = 3
+        addChild(mark)
+    }
+
     /// `point` is in this node's coordinates.
-    func isButton(at point: CGPoint) -> Bool {
-        abs(point.x - button.position.x) <= buttonSize.width / 2 && abs(point.y - button.position.y) <= buttonSize.height / 2
+    func action(at point: CGPoint) -> CardAction? {
+        places.first { $0.frame.contains(point) }?.action
     }
 
     func isInside(_ point: CGPoint) -> Bool {
         abs(point.x) <= size.width / 2 && abs(point.y) <= size.height / 2
     }
+
+    /// `y` counts down from the top edge of the card.
+    func fromTop(_ y: CGFloat) -> CGFloat { size.height / 2 - y }
 
     func addText(_ text: String, size textSize: CGFloat, weight: UIFont.Weight, color: SKColor, y: CGFloat) {
         let label = TextLabel(size: textSize, weight: weight, color: color, align: .center, maxWidth: size.width - 40)
@@ -60,16 +118,58 @@ class CardNode: SKNode {
 
 /// Shown after a break: how long it was and what the works earned.
 final class AwayCard: CardNode {
-    init(report: AwayReport, config: GameConfig, coveredSize: CGSize) {
-        super.init(size: CGSize(width: 310, height: 250), buttonText: L10n.collect, coveredSize: coveredSize)
-        addText(L10n.awayTitle, size: 20, weight: .heavy, color: Theme.ink, y: 89)
-        addText(L10n.duration(seconds: report.awaySeconds), size: 15, weight: .semibold, color: Theme.inkSoft, y: 63)
-        addAmount("+" + NumberText.short(report.earned), y: 18)
+    let report: AwayReport
+
+    init(report: AwayReport, hasVideo: Bool, config: GameConfig, coveredSize: CGSize) {
+        self.report = report
+        var buttons = [CardButton(text: L10n.collect, action: .goOn, style: hasVideo ? .plain : .gold)]
+        if hasVideo {
+            let text = L10n.videoCollect(NumberText.wholeMultiplier(config.videoBoost))
+            buttons.insert(CardButton(text: text, action: .watchVideo, hasPlayMark: true), at: 0)
+        }
+        super.init(contentHeight: 178, buttons: buttons, coveredSize: coveredSize)
+        addText(L10n.awayTitle, size: 20, weight: .heavy, color: Theme.ink, y: fromTop(36))
+        addText(L10n.duration(seconds: report.awaySeconds), size: 15, weight: .semibold, color: Theme.inkSoft, y: fromTop(62))
+        addAmount("+" + NumberText.short(report.earned), y: fromTop(101))
         var notes: [String] = []
         if report.bursts > 0 { notes.append(L10n.bursts(report.bursts)) }
         if report.isCapped { notes.append(L10n.capped(L10n.duration(seconds: config.maxOfflineSeconds))) }
         for (index, note) in notes.enumerated() {
-            addText(note, size: 14, weight: .semibold, color: Theme.inkSoft, y: -18 - CGFloat(index) * 20)
+            addText(note, size: 14, weight: .semibold, color: Theme.inkSoft, y: fromTop(136 + CGFloat(index) * 20))
+        }
+    }
+}
+
+/// Shown after every lit island: what it brought and what comes next.
+final class IslandCard: CardNode {
+    /// `removeAdsPrice` adds the purchase, for the moments when an ad would follow.
+    init(state: WorksState, hasVideo: Bool, removeAdsPrice: String?, config: GameConfig, coveredSize: CGSize) {
+        var buttons = [CardButton(text: L10n.next, action: .goOn, style: hasVideo ? .plain : .gold)]
+        if hasVideo {
+            let duration = L10n.duration(seconds: config.videoBoostSeconds)
+            let text = L10n.videoBoost(NumberText.wholeMultiplier(config.videoBoost), duration: duration)
+            buttons.insert(CardButton(text: text, action: .watchVideo, hasPlayMark: true), at: 0)
+        }
+        if let removeAdsPrice {
+            buttons.append(CardButton(text: L10n.removeAds(price: removeAdsPrice), action: .buyRemoveAds, style: .link))
+        }
+        super.init(contentHeight: 200, buttons: buttons, coveredSize: coveredSize)
+        let glow = Textures.glow(Theme.light, name: "hub", radius: 80)
+        // Adding light to an almost white card would only make a white spot.
+        glow.blendMode = .alpha
+        glow.position = CGPoint(x: 0, y: fromTop(74))
+        glow.zPosition = 2
+        addChild(glow)
+        let index = min(max(0, state.litIslands - 1), Layout.islands.count - 1)
+        let island = Textures.island(Layout.islands[index].kind, isLit: true)
+        island.setScale(1.5)
+        island.position = CGPoint(x: 0, y: fromTop(86))
+        island.zPosition = 3
+        addChild(island)
+        addText(L10n.islandLit(gain: NumberText.gain(config.islandBoost)), size: 19, weight: .heavy, color: Theme.ink, y: fromTop(148))
+        if state.litIslands < config.islandGoals.count {
+            let next = L10n.goal(island: state.litIslands + 1, of: config.islandGoals.count)
+            addText(next, size: 14, weight: .semibold, color: Theme.inkSoft, y: fromTop(174))
         }
     }
 }
@@ -77,7 +177,7 @@ final class AwayCard: CardNode {
 /// The first card says what the game is about, in four pictures.
 final class IntroCard: CardNode {
     init(config: GameConfig, coveredSize: CGSize) {
-        super.init(size: CGSize(width: 334, height: 380), buttonText: L10n.start, coveredSize: coveredSize)
+        super.init(width: 334, contentHeight: 318, buttons: [CardButton(text: L10n.start, action: .goOn)], coveredSize: coveredSize)
         addText(L10n.introTitle, size: 21, weight: .heavy, color: Theme.ink, y: 150)
 
         let speed = Textures.icon(.speed)
@@ -111,7 +211,7 @@ final class IntroCard: CardNode {
 /// Shown when every island shines: the way to the next sky.
 final class TravelCard: CardNode {
     init(config: GameConfig, coveredSize: CGSize) {
-        super.init(size: CGSize(width: 310, height: 250), buttonText: L10n.travel, coveredSize: coveredSize)
+        super.init(contentHeight: 188, buttons: [CardButton(text: L10n.travel, action: .travel)], coveredSize: coveredSize)
         addText(L10n.travelTitle, size: 20, weight: .heavy, color: Theme.ink, y: 87)
         addAmount(NumberText.wholeMultiplier(config.skyBoost), y: 36)
         addText(L10n.travelBoost, size: 15, weight: .bold, color: Theme.ink, y: -3)

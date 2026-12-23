@@ -8,6 +8,8 @@ struct WorksState: Codable, Equatable {
     var litIslands: Int
     /// The hint about surges stays until the player has used one.
     var knowsSurge: Bool
+    /// Time left of the boost from a video. It runs only while playing. Nil in saves from before there were videos.
+    var videoBoostSecondsLeft: Double?
     var levels: UpgradeLevels
     var unlockedRoutes: [Route]
     var activeRoute: Route
@@ -23,6 +25,7 @@ struct WorksState: Codable, Equatable {
             sky: 1,
             litIslands: 0,
             knowsSurge: false,
+            videoBoostSecondsLeft: 0,
             levels: UpgradeLevels(speed: config.startLevel, value: config.startLevel, capacity: config.startLevel),
             unlockedRoutes: [.flow],
             activeRoute: .flow,
@@ -40,6 +43,7 @@ struct WorksState: Codable, Equatable {
         clean.light = sound(light, or: 0)
         clean.totalEarned = max(clean.light, sound(totalEarned, or: 0))
         clean.skyEarned = min(clean.totalEarned, sound(skyEarned, or: clean.totalEarned))
+        clean.videoBoostSecondsLeft = min(config.videoBoostSeconds, sound(videoBoostSecondsLeft ?? 0, or: 0))
         clean.sky = min(config.lastSky, max(1, sky))
         clean.litIslands = min(config.islandGoals.count, max(0, litIslands))
         for upgrade in Upgrade.allCases {

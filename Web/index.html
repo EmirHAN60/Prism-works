@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Prism Works playtest</title>
-<meta name="claude:search" content="Prism Works, a portrait idle game with a glass prism that bends a light beam onto one of three crystal chambers on floating platforms. Tap the prism to switch between Flow, Growth and Pulse, and buy three upgrades. Browser playtest of the iPhone core prototype.">
+<meta name="claude:search" content="Prism Works, a portrait idle game with a glass prism that bends a light beam onto one of three crystal chambers on floating platforms. Tap the prism to switch between Flow, Growth and Pulse, and buy three upgrades. Browser playtest of the iPhone game, with pretend ads.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <style>
 :root{color-scheme:dark}
@@ -62,6 +62,13 @@ const CONFIG = {
   islandBoost: 1.15,
   skyBoost: 2,
   lastSky: 99,
+  // A video the player chooses to watch doubles the light for a while, or doubles what came in while away.
+  videoBoost: 2,
+  videoBoostSeconds: 600,
+  // Videos are offered from the first lit island on, ads between islands from the third.
+  firstVideoIsland: 1,
+  firstAdIsland: 3,
+  secondsBetweenAds: 240,
 };
 const ROUTES = ["flow", "growth", "pulse"];
 const UPGRADES = ["speed", "value", "capacity"];
@@ -82,7 +89,7 @@ const Economy = {
 
 function newState(now) {
   return {
-    version: 2, light: 0, totalEarned: 0, skyEarned: 0, sky: 1, litIslands: 0, knowsSurge: false,
+    version: 2, light: 0, totalEarned: 0, skyEarned: 0, sky: 1, litIslands: 0, knowsSurge: false, boostLeft: 0,
     levels: { speed: CONFIG.startLevel, value: CONFIG.startLevel, capacity: CONFIG.startLevel },
     unlocked: ["flow"], active: "flow",
     progress: { flow: 0, growth: 0, pulse: 0 },
@@ -100,21 +107,26 @@ class Works {
   isUnlocked(route) { return this.state.unlocked.includes(route); }
   share(route) { return !this.isUnlocked(route) ? 0 : route === this.state.active ? 1 : CONFIG.unlitShare; }
   worldBoost() { return Economy.worldBoost(this.state.litIslands, this.state.sky); }
+  isBoosted() { return this.state.boostLeft > 0; }
+  videoFactor() { return this.isBoosted() ? CONFIG.videoBoost : 1; }
   payout(route) { return Economy.harvestValue(route, this.state.levels) * this.worldBoost(); }
   // What a route earns per second with the beam on it, without a surge.
-  litIncome(route) { return Economy.harvestsPerSec(route, this.state.levels) * this.payout(route); }
+  litIncome(route) { return this.videoFactor() * Economy.harvestsPerSec(route, this.state.levels) * this.payout(route); }
   isSurging() { return this.surgeLeft > 0; }
   speed(route) { return this.share(route) * (route === this.state.active && this.isSurging() ? CONFIG.surgeBoost : 1); }
   incomePerSec() { return ROUTES.reduce((sum, r) => sum + this.speed(r) * this.litIncome(r), 0); }
   isRested(route) { return this.isUnlocked(route) && route !== this.state.active && this.rest[route] >= CONFIG.restSeconds; }
   // Fills every unlocked chamber and harvests the full ones. Pulse uses the same rule: full means discharge.
   advance(seconds) {
-    const s = this.state, harvests = [], surged = Math.min(seconds, this.surgeLeft);
+    const s = this.state, harvests = [], surged = Math.min(seconds, this.surgeLeft), boosted = Math.min(seconds, s.boostLeft);
     this.surgeLeft -= surged;
+    s.boostLeft -= boosted;
     for (const route of s.unlocked) {
       const isActive = route === s.active;
       this.rest[route] = isActive ? 0 : Math.min(CONFIG.restSeconds, this.rest[route] + seconds);
-      const time = seconds + (isActive ? surged * (CONFIG.surgeBoost - 1) : 0);
+      // A surge and a video boost multiply each other for as long as both last.
+      const extra = CONFIG.videoBoost - 1, surge = isActive ? CONFIG.surgeBoost - 1 : 0;
+      const time = seconds + boosted * extra + surged * surge + Math.min(boosted, surged) * extra * surge;
       const filled = s.progress[route] + time * Economy.harvestsPerSec(route, s.levels) * this.share(route);
       const count = Math.floor(filled);
       s.progress[route] = filled - count;
@@ -161,6 +173,15 @@ class Works {
     this.surgeLeft = 0;
     return true;
   }
+  hasLit(count) { return this.state.sky > 1 || this.state.litIslands >= count; }
+  startVideoBoost() { this.state.boostLeft = CONFIG.videoBoostSeconds; }
+  // The reward for a video on the summary after a break. Returns the routes it opened.
+  addLight(amount) {
+    this.state.light += amount;
+    this.state.totalEarned += amount;
+    this.state.skyEarned += amount;
+    return this.unlockReached();
+  }
   isMaxed(upgrade) { return this.state.levels[upgrade] >= CONFIG.maxLevel; }
   canBuy(upgrade) { return !this.isMaxed(upgrade) && this.state.light >= Economy.cost(upgrade, this.state.levels[upgrade]); }
   buy(upgrade) {
@@ -176,7 +197,11 @@ class Works {
     const counted = Math.min(away, CONFIG.maxOfflineSeconds);
     this.markActive(now);
     this.surgeLeft = 0;
+    // A video boost waits for the player to come back.
+    const boost = this.state.boostLeft;
+    this.state.boostLeft = 0;
     const result = this.advance(counted * CONFIG.offlineEfficiency);
+    this.state.boostLeft = boost;
     return {
       away, counted, capped: away > CONFIG.maxOfflineSeconds,
       earned: result.harvests.reduce((sum, h) => sum + h.amount, 0),
@@ -195,6 +220,7 @@ function repaired(raw, now) {
   clean.totalEarned = Math.max(clean.light, num(raw.totalEarned, 0));
   clean.skyEarned = Math.min(clean.totalEarned, num(raw.skyEarned, clean.totalEarned));
   clean.knowsSurge = raw.knowsSurge === true;
+  clean.boostLeft = Math.min(CONFIG.videoBoostSeconds, num(raw.boostLeft, 0));
   clean.sky = Math.min(CONFIG.lastSky, Math.max(1, Math.floor(num(raw.sky, 1))));
   clean.litIslands = Math.min(CONFIG.islandGoals.length, Math.floor(num(raw.litIslands, 0)));
   for (const u of UPGRADES) clean.levels[u] = Math.min(CONFIG.maxLevel, Math.max(CONFIG.startLevel, Math.floor(num(raw.levels?.[u], CONFIG.startLevel))));
@@ -209,13 +235,13 @@ function repaired(raw, now) {
 <script id="texts">
 // The same texts as Resources/Localizable.xcstrings.
 const TEXTS = /*TEXTS*/{
-  "en": {"flow": "Flow", "growth": "Growth", "pulse": "Pulse", "flowTrait": "Steady", "growthTrait": "Slow but valuable", "pulseTrait": "Charges, then bursts", "speed": "Output Speed", "value": "Crystal Value", "capacity": "Chamber Capacity", "level": "Lv {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} at Lv {2}", "unlocksAt": "{0} unlocks at {1} earned", "unlocked": "{0} unlocked", "tapPrism": "Tap the prism", "awayTitle": "While you were away", "bursts": "Pulse discharges: {0}", "capped": "Counted up to {0}", "collect": "Collect", "max": "Max", "hoursMinutes": "{0} h {1} min", "goal": "Light island {0} of {1}", "lightIsland": "Tap to light the island!", "islandLit": "Island lit! {0} light", "flyReady": "Fly to the next sky!", "travelTitle": "All islands shine again!", "travelBoost": "More light for good", "travelReset": "New dark islands. Upgrades start over.", "travel": "Fly on", "welcomeSky": "Sky {0}", "tapForBoost": "Tap for {0}", "buyHint": "Buy this to earn faster", "introTitle": "The islands have gone dark", "introLight": "Your crystals make light", "introUpgrade": "Buy upgrades to make more", "introPrism": "Tap the prism to move the beam", "introIslands": "Goal: light all {0} islands", "start": "Start", "hours": "{0} h", "minutes": "{0} min"},
-  "tr": {"flow": "Akış", "growth": "Büyüme", "pulse": "Darbe", "flowTrait": "Sürekli", "growthTrait": "Yavaş ama değerli", "pulseTrait": "Dolar, sonra boşalır", "speed": "Üretim Hızı", "value": "Kristal Değeri", "capacity": "Hazne Kapasitesi", "level": "Sv. {0}", "perSecond": "{0}/sn", "nextBoost": "Sv. {2}: {0} {1}", "unlocksAt": "{1} kazanınca açılır: {0}", "unlocked": "{0} açıldı", "tapPrism": "Prizmaya dokun", "awayTitle": "Sen yokken", "bursts": "Darbe boşalması: {0}", "capped": "En fazla {0} sayılır", "collect": "Topla", "max": "Maks", "hoursMinutes": "{0} sa {1} dk", "goal": "Ada {0}/{1}: aydınlat", "lightIsland": "Adayı aydınlatmak için dokun!", "islandLit": "Ada aydınlandı! {0} ışık", "flyReady": "Sonraki gökyüzüne uç!", "travelTitle": "Bütün adalar yeniden parlıyor!", "travelBoost": "Kalıcı olarak daha çok ışık", "travelReset": "Yeni karanlık adalar. Yükseltmeler sıfırlanır.", "travel": "Uç", "welcomeSky": "Gökyüzü {0}", "tapForBoost": "{0} için dokun", "buyHint": "Daha hızlı kazanmak için al", "introTitle": "Adalar karanlıkta kaldı", "introLight": "Kristallerin ışık üretir", "introUpgrade": "Yükselt, daha çok üret", "introPrism": "Işını çevirmek için prizmaya dokun", "introIslands": "Hedef: {0} adayı da aydınlat", "start": "Başla", "hours": "{0} sa", "minutes": "{0} dk"},
-  "de": {"flow": "Fluss", "growth": "Wachstum", "pulse": "Puls", "flowTrait": "Gleichmäßig", "growthTrait": "Langsam, aber wertvoll", "pulseTrait": "Lädt sich auf, dann Entladung", "speed": "Tempo", "value": "Kristallwert", "capacity": "Kammergröße", "level": "Lv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} ab Lv. {2}", "unlocksAt": "{0} ab {1} verdienten Punkten", "unlocked": "{0} freigeschaltet", "tapPrism": "Prisma antippen", "awayTitle": "Während du weg warst", "bursts": "Puls-Entladungen: {0}", "capped": "Gezählt werden höchstens {0}", "collect": "Einsammeln", "max": "Max", "hoursMinutes": "{0} Std. {1} Min.", "goal": "Insel {0} von {1} erleuchten", "lightIsland": "Tippen und Insel erleuchten!", "islandLit": "Insel erleuchtet! {0} Licht", "flyReady": "Flieg zum nächsten Himmel!", "travelTitle": "Alle Inseln leuchten wieder!", "travelBoost": "Dauerhaft mehr Licht", "travelReset": "Neue dunkle Inseln. Upgrades starten neu.", "travel": "Weiterfliegen", "welcomeSky": "Himmel {0}", "tapForBoost": "Tippen für {0}", "buyHint": "Kaufen und schneller verdienen", "introTitle": "Die Inseln liegen im Dunkeln", "introLight": "Deine Kristalle machen Licht", "introUpgrade": "Upgrades bringen mehr davon", "introPrism": "Prisma antippen lenkt den Strahl", "introIslands": "Ziel: Erleuchte alle {0} Inseln", "start": "Los geht’s", "hours": "{0} Std.", "minutes": "{0} Min."},
-  "es": {"flow": "Flujo", "growth": "Cultivo", "pulse": "Pulso", "flowTrait": "Constante", "growthTrait": "Lento pero valioso", "pulseTrait": "Se carga y descarga", "speed": "Velocidad", "value": "Valor del cristal", "capacity": "Capacidad", "level": "Nv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} en nv. {2}", "unlocksAt": "{0}: gana {1} en total", "unlocked": "{0} desbloqueado", "tapPrism": "Toca el prisma", "awayTitle": "Mientras no estabas", "bursts": "Descargas de Pulso: {0}", "capped": "Se cuentan hasta {0}", "collect": "Recoger", "max": "Máx.", "hoursMinutes": "{0} h {1} min", "goal": "Ilumina la isla {0} de {1}", "lightIsland": "¡Toca para iluminar la isla!", "islandLit": "¡Isla iluminada! {0} de luz", "flyReady": "¡Vuela al próximo cielo!", "travelTitle": "¡Todas las islas brillan!", "travelBoost": "Más luz para siempre", "travelReset": "Nuevas islas oscuras. Las mejoras se reinician.", "travel": "Volar", "welcomeSky": "Cielo {0}", "tapForBoost": "Toca: {0}", "buyHint": "Cómpralo para ganar más rápido", "introTitle": "Las islas se quedaron a oscuras", "introLight": "Tus cristales crean luz", "introUpgrade": "Mejora para crear más", "introPrism": "Toca el prisma y mueve el rayo", "introIslands": "Meta: ilumina las {0} islas", "start": "Empezar", "hours": "{0} h", "minutes": "{0} min"},
-  "fr": {"flow": "Flux", "growth": "Croissance", "pulse": "Pulsation", "flowTrait": "Régulier", "growthTrait": "Lent mais précieux", "pulseTrait": "Se charge, puis explose", "speed": "Vitesse", "value": "Valeur du cristal", "capacity": "Capacité", "level": "Niv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} au niv. {2}", "unlocksAt": "{0} : gagnez {1} au total", "unlocked": "{0} débloqué", "tapPrism": "Touchez le prisme", "awayTitle": "Pendant votre absence", "bursts": "Décharges de Pulsation : {0}", "capped": "Compté jusqu’à {0}", "collect": "Récupérer", "max": "Max", "hoursMinutes": "{0} h {1} min", "goal": "Éclairez l’île {0} sur {1}", "lightIsland": "Touchez pour éclairer l’île !", "islandLit": "Île éclairée ! {0} de lumière", "flyReady": "Envolez-vous vers un autre ciel !", "travelTitle": "Toutes les îles brillent !", "travelBoost": "Plus de lumière pour toujours", "travelReset": "Nouvelles îles sombres. Améliorations à zéro.", "travel": "S’envoler", "welcomeSky": "Ciel {0}", "tapForBoost": "Touchez : {0}", "buyHint": "Achetez pour gagner plus vite", "introTitle": "Les îles sont dans le noir", "introLight": "Vos cristaux créent la lumière", "introUpgrade": "Améliorez pour en créer plus", "introPrism": "Touchez le prisme : le rayon bouge", "introIslands": "But : éclairez les {0} îles", "start": "Commencer", "hours": "{0} h", "minutes": "{0} min"},
-  "pt-BR": {"flow": "Fluxo", "growth": "Cultivo", "pulse": "Pulso", "flowTrait": "Constante", "growthTrait": "Lento, mas valioso", "pulseTrait": "Carrega e dispara", "speed": "Velocidade", "value": "Valor do cristal", "capacity": "Capacidade", "level": "Nv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} no nv. {2}", "unlocksAt": "{0}: ganhe {1} no total", "unlocked": "{0} desbloqueado", "tapPrism": "Toque no prisma", "awayTitle": "Enquanto você esteve fora", "bursts": "Descargas de Pulso: {0}", "capped": "Contam até {0}", "collect": "Coletar", "max": "Máx.", "hoursMinutes": "{0} h {1} min", "goal": "Ilumine a ilha {0} de {1}", "lightIsland": "Toque para iluminar a ilha!", "islandLit": "Ilha iluminada! {0} de luz", "flyReady": "Voe para o próximo céu!", "travelTitle": "Todas as ilhas brilham!", "travelBoost": "Mais luz para sempre", "travelReset": "Novas ilhas escuras. As melhorias recomeçam.", "travel": "Voar", "welcomeSky": "Céu {0}", "tapForBoost": "Toque: {0}", "buyHint": "Compre para ganhar mais rápido", "introTitle": "As ilhas ficaram no escuro", "introLight": "Seus cristais criam luz", "introUpgrade": "Melhore para criar mais", "introPrism": "Toque no prisma e mova o raio", "introIslands": "Meta: ilumine as {0} ilhas", "start": "Começar", "hours": "{0} h", "minutes": "{0} min"},
-  "ja": {"flow": "フロー", "growth": "グロース", "pulse": "パルス", "flowTrait": "安定", "growthTrait": "ゆっくり高価値", "pulseTrait": "ためて一気に放出", "speed": "生産速度", "value": "結晶の価値", "capacity": "チャンバー容量", "level": "Lv {0}", "perSecond": "{0}/秒", "nextBoost": "Lv {2}で{0}{1}", "unlocksAt": "累計{1}で{0}が解放", "unlocked": "{0}が解放された", "tapPrism": "プリズムをタップ", "awayTitle": "留守のあいだに", "bursts": "パルス放出：{0}回", "capped": "計算は最大{0}まで", "collect": "受け取る", "max": "最大", "hoursMinutes": "{0}時間{1}分", "goal": "島を照らそう {0}/{1}", "lightIsland": "タップして島を照らそう！", "islandLit": "島が輝いた！光{0}", "flyReady": "次の空へ飛ぼう！", "travelTitle": "すべての島が輝いた！", "travelBoost": "光がずっと増える", "travelReset": "新しい暗い島へ。強化は最初から。", "travel": "飛ぶ", "welcomeSky": "空 {0}", "tapForBoost": "タップで{0}", "buyHint": "買うと速く稼げる", "introTitle": "島々が暗くなってしまった", "introLight": "結晶が光を生み出す", "introUpgrade": "強化してもっと増やす", "introPrism": "プリズムで光の向きを変える", "introIslands": "目標：{0}つの島を照らす", "start": "はじめる", "hours": "{0}時間", "minutes": "{0}分"}
+  "en": {"flow": "Flow", "growth": "Growth", "pulse": "Pulse", "flowTrait": "Steady", "growthTrait": "Slow but valuable", "pulseTrait": "Charges, then bursts", "speed": "Output Speed", "value": "Crystal Value", "capacity": "Chamber Capacity", "level": "Lv {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} at Lv {2}", "unlocksAt": "{0} unlocks at {1} earned", "unlocked": "{0} unlocked", "tapPrism": "Tap the prism", "awayTitle": "While you were away", "bursts": "Pulse discharges: {0}", "capped": "Counted up to {0}", "collect": "Collect", "max": "Max", "hoursMinutes": "{0} h {1} min", "goal": "Light island {0} of {1}", "lightIsland": "Tap to light the island!", "islandLit": "Island lit! {0} light", "flyReady": "Fly to the next sky!", "travelTitle": "All islands shine again!", "travelBoost": "More light for good", "travelReset": "New dark islands. Upgrades start over.", "travel": "Fly on", "welcomeSky": "Sky {0}", "tapForBoost": "Tap for {0}", "buyHint": "Buy this to earn faster", "introTitle": "The islands have gone dark", "introLight": "Your crystals make light", "introUpgrade": "Buy upgrades to make more", "introPrism": "Tap the prism to move the beam", "introIslands": "Goal: light all {0} islands", "start": "Start", "next": "Continue", "videoBoost": "{0} light for {1}", "videoCollect": "Collect {0}", "boostStarted": "{0} light is on!", "removeAds": "Remove ads", "removeAdsPrice": "Remove ads ({0})", "removeAdsNote": "Removes the ads after islands. Videos you choose to watch stay.", "restore": "Restore purchases", "privacy": "Privacy choices", "cancel": "Cancel", "ok": "OK", "adsRemoved": "Ads are removed. Thank you!", "nothingToRestore": "No earlier purchase was found.", "purchasePending": "The purchase is waiting for approval.", "purchaseFailed": "That didn’t work. Please try again later.", "hours": "{0} h", "minutes": "{0} min"},
+  "tr": {"flow": "Akış", "growth": "Büyüme", "pulse": "Darbe", "flowTrait": "Sürekli", "growthTrait": "Yavaş ama değerli", "pulseTrait": "Dolar, sonra boşalır", "speed": "Üretim Hızı", "value": "Kristal Değeri", "capacity": "Hazne Kapasitesi", "level": "Sv. {0}", "perSecond": "{0}/sn", "nextBoost": "Sv. {2}: {0} {1}", "unlocksAt": "{1} kazanınca açılır: {0}", "unlocked": "{0} açıldı", "tapPrism": "Prizmaya dokun", "awayTitle": "Sen yokken", "bursts": "Darbe boşalması: {0}", "capped": "En fazla {0} sayılır", "collect": "Topla", "max": "Maks", "hoursMinutes": "{0} sa {1} dk", "goal": "Ada {0}/{1}: aydınlat", "lightIsland": "Adayı aydınlatmak için dokun!", "islandLit": "Ada aydınlandı! {0} ışık", "flyReady": "Sonraki gökyüzüne uç!", "travelTitle": "Bütün adalar yeniden parlıyor!", "travelBoost": "Kalıcı olarak daha çok ışık", "travelReset": "Yeni karanlık adalar. Yükseltmeler sıfırlanır.", "travel": "Uç", "welcomeSky": "Gökyüzü {0}", "tapForBoost": "{0} için dokun", "buyHint": "Daha hızlı kazanmak için al", "introTitle": "Adalar karanlıkta kaldı", "introLight": "Kristallerin ışık üretir", "introUpgrade": "Yükselt, daha çok üret", "introPrism": "Işını çevirmek için prizmaya dokun", "introIslands": "Hedef: {0} adayı da aydınlat", "start": "Başla", "next": "Devam", "videoBoost": "{1} boyunca {0} ışık", "videoCollect": "{0} topla", "boostStarted": "{0} ışık başladı!", "removeAds": "Reklamları kaldır", "removeAdsPrice": "Reklamları kaldır ({0})", "removeAdsNote": "Adalardan sonraki reklamları kaldırır. İzlemeyi seçtiğin videolar kalır.", "restore": "Satın alımları geri yükle", "privacy": "Gizlilik tercihleri", "cancel": "Vazgeç", "ok": "Tamam", "adsRemoved": "Reklamlar kaldırıldı. Teşekkürler!", "nothingToRestore": "Önceki bir satın alım bulunamadı.", "purchasePending": "Satın alım onay bekliyor.", "purchaseFailed": "İşlem tamamlanamadı. Lütfen daha sonra tekrar dene.", "hours": "{0} sa", "minutes": "{0} dk"},
+  "de": {"flow": "Fluss", "growth": "Wachstum", "pulse": "Puls", "flowTrait": "Gleichmäßig", "growthTrait": "Langsam, aber wertvoll", "pulseTrait": "Lädt sich auf, dann Entladung", "speed": "Tempo", "value": "Kristallwert", "capacity": "Kammergröße", "level": "Lv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} ab Lv. {2}", "unlocksAt": "{0} ab {1} verdienten Punkten", "unlocked": "{0} freigeschaltet", "tapPrism": "Prisma antippen", "awayTitle": "Während du weg warst", "bursts": "Puls-Entladungen: {0}", "capped": "Gezählt werden höchstens {0}", "collect": "Einsammeln", "max": "Max", "hoursMinutes": "{0} Std. {1} Min.", "goal": "Insel {0} von {1} erleuchten", "lightIsland": "Tippen und Insel erleuchten!", "islandLit": "Insel erleuchtet! {0} Licht", "flyReady": "Flieg zum nächsten Himmel!", "travelTitle": "Alle Inseln leuchten wieder!", "travelBoost": "Dauerhaft mehr Licht", "travelReset": "Neue dunkle Inseln. Upgrades starten neu.", "travel": "Weiterfliegen", "welcomeSky": "Himmel {0}", "tapForBoost": "Tippen für {0}", "buyHint": "Kaufen und schneller verdienen", "introTitle": "Die Inseln liegen im Dunkeln", "introLight": "Deine Kristalle machen Licht", "introUpgrade": "Upgrades bringen mehr davon", "introPrism": "Prisma antippen lenkt den Strahl", "introIslands": "Ziel: Erleuchte alle {0} Inseln", "start": "Los geht’s", "next": "Weiter", "videoBoost": "{0} Licht für {1}", "videoCollect": "{0} einsammeln", "boostStarted": "{0} Licht läuft!", "removeAds": "Werbung entfernen", "removeAdsPrice": "Werbung entfernen ({0})", "removeAdsNote": "Entfernt die Werbung nach Inseln. Freiwillige Videos bleiben.", "restore": "Käufe wiederherstellen", "privacy": "Datenschutzoptionen", "cancel": "Abbrechen", "ok": "OK", "adsRemoved": "Die Werbung ist entfernt. Danke!", "nothingToRestore": "Kein früherer Kauf gefunden.", "purchasePending": "Der Kauf wartet auf Genehmigung.", "purchaseFailed": "Das hat nicht geklappt. Bitte versuche es später erneut.", "hours": "{0} Std.", "minutes": "{0} Min."},
+  "es": {"flow": "Flujo", "growth": "Cultivo", "pulse": "Pulso", "flowTrait": "Constante", "growthTrait": "Lento pero valioso", "pulseTrait": "Se carga y descarga", "speed": "Velocidad", "value": "Valor del cristal", "capacity": "Capacidad", "level": "Nv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} en nv. {2}", "unlocksAt": "{0}: gana {1} en total", "unlocked": "{0} desbloqueado", "tapPrism": "Toca el prisma", "awayTitle": "Mientras no estabas", "bursts": "Descargas de Pulso: {0}", "capped": "Se cuentan hasta {0}", "collect": "Recoger", "max": "Máx.", "hoursMinutes": "{0} h {1} min", "goal": "Ilumina la isla {0} de {1}", "lightIsland": "¡Toca para iluminar la isla!", "islandLit": "¡Isla iluminada! {0} de luz", "flyReady": "¡Vuela al próximo cielo!", "travelTitle": "¡Todas las islas brillan!", "travelBoost": "Más luz para siempre", "travelReset": "Nuevas islas oscuras. Las mejoras se reinician.", "travel": "Volar", "welcomeSky": "Cielo {0}", "tapForBoost": "Toca: {0}", "buyHint": "Cómpralo para ganar más rápido", "introTitle": "Las islas se quedaron a oscuras", "introLight": "Tus cristales crean luz", "introUpgrade": "Mejora para crear más", "introPrism": "Toca el prisma y mueve el rayo", "introIslands": "Meta: ilumina las {0} islas", "start": "Empezar", "next": "Continuar", "videoBoost": "{0} de luz por {1}", "videoCollect": "Recoger {0}", "boostStarted": "¡{0} de luz activado!", "removeAds": "Quitar anuncios", "removeAdsPrice": "Quitar anuncios ({0})", "removeAdsNote": "Quita los anuncios tras las islas. Los videos opcionales se mantienen.", "restore": "Restaurar compras", "privacy": "Opciones de privacidad", "cancel": "Cancelar", "ok": "Aceptar", "adsRemoved": "Anuncios quitados. ¡Gracias!", "nothingToRestore": "No se encontró ninguna compra anterior.", "purchasePending": "La compra está pendiente de aprobación.", "purchaseFailed": "No funcionó. Inténtalo de nuevo más tarde.", "hours": "{0} h", "minutes": "{0} min"},
+  "fr": {"flow": "Flux", "growth": "Croissance", "pulse": "Pulsation", "flowTrait": "Régulier", "growthTrait": "Lent mais précieux", "pulseTrait": "Se charge, puis explose", "speed": "Vitesse", "value": "Valeur du cristal", "capacity": "Capacité", "level": "Niv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} au niv. {2}", "unlocksAt": "{0} : gagnez {1} au total", "unlocked": "{0} débloqué", "tapPrism": "Touchez le prisme", "awayTitle": "Pendant votre absence", "bursts": "Décharges de Pulsation : {0}", "capped": "Compté jusqu’à {0}", "collect": "Récupérer", "max": "Max", "hoursMinutes": "{0} h {1} min", "goal": "Éclairez l’île {0} sur {1}", "lightIsland": "Touchez pour éclairer l’île !", "islandLit": "Île éclairée ! {0} de lumière", "flyReady": "Envolez-vous vers un autre ciel !", "travelTitle": "Toutes les îles brillent !", "travelBoost": "Plus de lumière pour toujours", "travelReset": "Nouvelles îles sombres. Améliorations à zéro.", "travel": "S’envoler", "welcomeSky": "Ciel {0}", "tapForBoost": "Touchez : {0}", "buyHint": "Achetez pour gagner plus vite", "introTitle": "Les îles sont dans le noir", "introLight": "Vos cristaux créent la lumière", "introUpgrade": "Améliorez pour en créer plus", "introPrism": "Touchez le prisme : le rayon bouge", "introIslands": "But : éclairez les {0} îles", "start": "Commencer", "next": "Continuer", "videoBoost": "{0} de lumière, {1}", "videoCollect": "Récupérer {0}", "boostStarted": "{0} de lumière : c’est parti !", "removeAds": "Supprimer les pubs", "removeAdsPrice": "Supprimer les pubs ({0})", "removeAdsNote": "Supprime les pubs après les îles. Les vidéos facultatives restent.", "restore": "Restaurer les achats", "privacy": "Choix de confidentialité", "cancel": "Annuler", "ok": "OK", "adsRemoved": "Les pubs sont supprimées. Merci !", "nothingToRestore": "Aucun achat précédent trouvé.", "purchasePending": "L’achat est en attente d’approbation.", "purchaseFailed": "Cela n’a pas fonctionné. Réessaie plus tard.", "hours": "{0} h", "minutes": "{0} min"},
+  "pt-BR": {"flow": "Fluxo", "growth": "Cultivo", "pulse": "Pulso", "flowTrait": "Constante", "growthTrait": "Lento, mas valioso", "pulseTrait": "Carrega e dispara", "speed": "Velocidade", "value": "Valor do cristal", "capacity": "Capacidade", "level": "Nv. {0}", "perSecond": "{0}/s", "nextBoost": "{0} {1} no nv. {2}", "unlocksAt": "{0}: ganhe {1} no total", "unlocked": "{0} desbloqueado", "tapPrism": "Toque no prisma", "awayTitle": "Enquanto você esteve fora", "bursts": "Descargas de Pulso: {0}", "capped": "Contam até {0}", "collect": "Coletar", "max": "Máx.", "hoursMinutes": "{0} h {1} min", "goal": "Ilumine a ilha {0} de {1}", "lightIsland": "Toque para iluminar a ilha!", "islandLit": "Ilha iluminada! {0} de luz", "flyReady": "Voe para o próximo céu!", "travelTitle": "Todas as ilhas brilham!", "travelBoost": "Mais luz para sempre", "travelReset": "Novas ilhas escuras. As melhorias recomeçam.", "travel": "Voar", "welcomeSky": "Céu {0}", "tapForBoost": "Toque: {0}", "buyHint": "Compre para ganhar mais rápido", "introTitle": "As ilhas ficaram no escuro", "introLight": "Seus cristais criam luz", "introUpgrade": "Melhore para criar mais", "introPrism": "Toque no prisma e mova o raio", "introIslands": "Meta: ilumine as {0} ilhas", "start": "Começar", "next": "Continuar", "videoBoost": "{0} de luz por {1}", "videoCollect": "Coletar {0}", "boostStarted": "{0} de luz ativado!", "removeAds": "Remover anúncios", "removeAdsPrice": "Remover anúncios ({0})", "removeAdsNote": "Remove os anúncios após as ilhas. Os vídeos opcionais continuam.", "restore": "Restaurar compras", "privacy": "Opções de privacidade", "cancel": "Cancelar", "ok": "OK", "adsRemoved": "Anúncios removidos. Obrigado!", "nothingToRestore": "Nenhuma compra anterior encontrada.", "purchasePending": "A compra está aguardando aprovação.", "purchaseFailed": "Não funcionou. Tente de novo mais tarde.", "hours": "{0} h", "minutes": "{0} min"},
+  "ja": {"flow": "フロー", "growth": "グロース", "pulse": "パルス", "flowTrait": "安定", "growthTrait": "ゆっくり高価値", "pulseTrait": "ためて一気に放出", "speed": "生産速度", "value": "結晶の価値", "capacity": "チャンバー容量", "level": "Lv {0}", "perSecond": "{0}/秒", "nextBoost": "Lv {2}で{0}{1}", "unlocksAt": "累計{1}で{0}が解放", "unlocked": "{0}が解放された", "tapPrism": "プリズムをタップ", "awayTitle": "留守のあいだに", "bursts": "パルス放出：{0}回", "capped": "計算は最大{0}まで", "collect": "受け取る", "max": "最大", "hoursMinutes": "{0}時間{1}分", "goal": "島を照らそう {0}/{1}", "lightIsland": "タップして島を照らそう！", "islandLit": "島が輝いた！光{0}", "flyReady": "次の空へ飛ぼう！", "travelTitle": "すべての島が輝いた！", "travelBoost": "光がずっと増える", "travelReset": "新しい暗い島へ。強化は最初から。", "travel": "飛ぶ", "welcomeSky": "空 {0}", "tapForBoost": "タップで{0}", "buyHint": "買うと速く稼げる", "introTitle": "島々が暗くなってしまった", "introLight": "結晶が光を生み出す", "introUpgrade": "強化してもっと増やす", "introPrism": "プリズムで光の向きを変える", "introIslands": "目標：{0}つの島を照らす", "start": "はじめる", "next": "続ける", "videoBoost": "{1}間、光{0}", "videoCollect": "{0}で受け取る", "boostStarted": "光{0}スタート！", "removeAds": "広告を削除", "removeAdsPrice": "広告を削除（{0}）", "removeAdsNote": "島のあとの広告を削除します。自分で選んで見る動画は残ります。", "restore": "購入を復元", "privacy": "プライバシー設定", "cancel": "キャンセル", "ok": "OK", "adsRemoved": "広告を削除しました。ありがとうございます！", "nothingToRestore": "以前の購入は見つかりませんでした。", "purchasePending": "購入は承認待ちです。", "purchaseFailed": "うまくいきませんでした。後でもう一度お試しください。", "hours": "{0}時間", "minutes": "{0}分"}
 }/*END*/;
 </script>
 
@@ -504,7 +530,7 @@ function start(state) {
   view = {
     time: 0, shownLight: works.state.light, lit: { flow: 0, growth: 0, pulse: 0 }, flash: { flow: 0, growth: 0, pulse: 0 }, lastPacket: { flow: -9, growth: -9, pulse: -9 },
     packets: [], floats: [], rings: [], sparks: [], prismKick: 0, hubKick: 0, toast: null, report: null, bought: { speed: 0, value: 0, capacity: 0 },
-    islands: ISLANDS.map((_, i) => i < works.state.litIslands ? 1 : 0), couriers: [], card: null,
+    islands: ISLANDS.map((_, i) => i < works.state.litIslands ? 1 : 0), couriers: [], card: null, cardAge: 0, ad: null, cardSoon: 0,
     wantsSwitch: false, hold: null, sinceSave: 0,
   };
   view.lit[works.state.active] = 1;
@@ -517,7 +543,7 @@ function save() { works.markActive(now()); store.write(works.state); }
 function welcomeBack() {
   const report = works.returnFromAway(now());
   announce(report.unlocked);
-  if (report.away >= 60 && report.earned > 0 && view.card !== "intro") { view.report = report; view.card = "away"; }
+  if (report.away >= 60 && report.earned > 0 && view.card !== "intro") { view.report = report; showCard("away"); }
   view.shownLight = works.state.light;
   save();
 }
@@ -525,8 +551,54 @@ function toast(message, color) { view.toast = { message, color, age: 0 }; }
 function announce(routes) {
   for (const route of routes) { play("unlock"); toast(t("unlocked", t(route)), THEME.routes[route].main); view.flash[route] = 1; view.rings.push({ ...PLACE[route], color: THEME.routes[route].main, age: 0, size: 90 }); view.wantsSwitch = true; }
 }
+function showCard(name) { view.card = name; view.cardAge = 0; view.hold = null; }
+
+// ---------- Pretend ads: the iPhone version shows Google's ads at the same moments ----------
+const PRICE = "$2.99";
+let lastAd = -Infinity, adsRemoved = false;
+try { adsRemoved = localStorage.getItem("prismworks.adsRemoved") === "yes"; } catch { /* Kept only until the page closes. */ }
+const clock = () => performance.now() / 1000;
+const videoBoostText = () => t("videoBoost", "×" + CONFIG.videoBoost, duration(CONFIG.videoBoostSeconds));
+function setAdsRemoved(value) {
+  adsRemoved = value; view.card = null;
+  if (value) toast(t("adsRemoved"), THEME.light);
+  try { localStorage.setItem("prismworks.adsRemoved", value ? "yes" : "no"); } catch { /* Kept only until the page closes. */ }
+}
+function showAd(name, seconds, done) { save(); lastAd = clock(); view.hold = null; view.ad = { name, left: seconds, done }; }
+const isAdDue = () => !adsRemoved && works.hasLit(CONFIG.firstAdIsland) && clock() - lastAd >= CONFIG.secondsBetweenAds;
+const canBoost = () => works.hasLit(CONFIG.firstVideoIsland) && !works.isBoosted();
+function watchForBoost() {
+  showAd("Pretend video", 5, () => { works.startVideoBoost(); play("surge"); toast(t("boostStarted", "×" + CONFIG.videoBoost), THEME.light); save(); if (view.card === "island") afterIsland(); });
+}
+function watchToCollect() {
+  showAd("Pretend video", 5, () => { const extra = view.report.earned * (CONFIG.videoBoost - 1); view.card = null; announce(works.addLight(extra)); play("unlock"); toast("+" + short(extra), THEME.light); save(); });
+}
+function leaveIsland() { if (isAdDue()) showAd("Pretend ad", 3, afterIsland); else { play("buy"); afterIsland(); } }
+function afterIsland() { view.card = null; if (!works.hasDarkIsland()) showCard("travel"); }
+// The buttons of a card from top to bottom. The last one that is not a link is the plain way on.
+const CARD_BUTTONS = {
+  away: () => [{ words: t("videoCollect", "×" + CONFIG.videoBoost), video: true, act: watchToCollect }, { words: t("collect"), act: () => { play("buy"); view.card = null; } }],
+  island: () => [
+    ...(canBoost() ? [{ words: videoBoostText(), video: true, act: watchForBoost }] : []),
+    { words: t("next"), act: leaveIsland },
+    ...(isAdDue() ? [{ words: t("removeAdsPrice", PRICE), link: true, act: () => { setAdsRemoved(true); afterIsland(); } }] : []),
+  ],
+  menu: () => adsRemoved
+    ? [{ words: "Show ads again (test)", act: () => setAdsRemoved(false) }, { words: t("ok"), act: () => { view.card = null; } }]
+    : [{ words: t("removeAdsPrice", PRICE), act: () => setAdsRemoved(true) }, { words: t("cancel"), act: () => { view.card = null; } }],
+};
+const CARD_CONTENT = { away: 178, island: 200, menu: 100 };
+// The box and its buttons, fixed when the card appears so nothing moves under a finger.
+function cardLayout() {
+  if (view.layout?.card === view.card && view.layout.H === H && view.cardAge > 0) return view.layout;
+  const list = CARD_BUTTONS[view.card](), h = CARD_CONTENT[view.card] + list.reduce((sum, b) => sum + (b.link ? 34 : 54), 0) + 8;
+  const box = { x: 40, y: (H - h) / 2, w: 310, h }; let y = box.y + CARD_CONTENT[view.card];
+  const buttons = list.map((b, i) => { const place = { x: box.x + 30, y, w: box.w - 60, h: b.link ? 30 : 46 }; y += place.h + 8 - (b.link ? 4 : 0); return { ...b, gold: i === 0, place }; });
+  return view.layout = { card: view.card, H, box, buttons };
+}
+
 function lightIsland() {
-  if (!works.hasDarkIsland()) { view.card = "travel"; return; }
+  if (!works.hasDarkIsland()) { showCard("travel"); return; }
   if (!works.lightIsland()) return;
   const i = works.state.litIslands - 1;
   view.couriers.push({ i, age: 0 });
@@ -538,8 +610,11 @@ function travel() {
   toast(t("welcomeSky", works.state.sky), THEME.light); play("travel");
 }
 function tapCard(p) {
+  // A finger that was already on its way down must not press a button that just appeared.
+  if (view.cardAge < 0.4) return;
+  if (CARD_BUTTONS[view.card]) { cardLayout().buttons.find(b => inside(p, b.place))?.act(); return; }
   const b = view.card === "intro" ? introBox() : reportBox();
-  if (view.card === "away" || view.card === "intro") { play("buy"); view.card = null; return; }
+  if (view.card === "intro") { play("buy"); view.card = null; return; }
   if (inside(p, buttonBox(b))) travel(); else if (!inside(p, b)) view.card = null;
 }
 function tapPrism() {
@@ -586,7 +661,11 @@ function harvestShown({ route, amount }) {
 }
 
 function update(dt) {
-  view.time += dt;
+  if (view.ad) {
+    if ((view.ad.left -= dt) <= 0) { const { done } = view.ad; view.ad = null; works.markActive(now()); done(); }
+    return;
+  }
+  view.time += dt; view.cardAge += dt;
   const { harvests, unlocked } = works.advance(dt);
   harvests.forEach(harvestShown);
   announce(unlocked);
@@ -610,13 +689,12 @@ function update(dt) {
   view.packets = view.packets.filter(p => p.age < 0.8);
   for (const c of view.couriers) if ((c.age += dt) >= 0.8) {
     const at = ISLANDS[c.i]; play("island");
-    toast(t("islandLit", "+" + Math.round((CONFIG.islandBoost - 1) * 100) + "%"), THEME.light);
     view.rings.push({ x: at.x, y: at.y, color: THEME.light, age: 0, size: 70 });
     for (let k = 0; k < 16; k++) { const a = Math.random() * Math.PI * 2, v = 30 + Math.random() * 60; view.sparks.push({ x: at.x, y: at.y - 8, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6 - 40, age: 0, color: THEME.light }); }
-    if (!works.hasDarkIsland()) view.cardSoon = 1.6;
+    view.cardSoon = 0.9;
   }
   view.couriers = view.couriers.filter(c => c.age < 0.8);
-  if (view.cardSoon > 0 && (view.cardSoon -= dt) <= 0) view.card = "travel";
+  if (view.cardSoon > 0 && (view.cardSoon -= dt) <= 0) showCard("island");
   view.islands = view.islands.map((v, i) => { const on = i < works.state.litIslands && !view.couriers.some(c => c.i === i); return on ? v + (1 - v) * (1 - Math.exp(-dt * 4)) : v; });
   const aged = (list, life) => list.filter(o => (o.age += dt) < life);
   view.floats = aged(view.floats, 1.1); view.rings = aged(view.rings, 0.7); view.sparks = aged(view.sparks, 0.8);
@@ -893,17 +971,67 @@ function cardButton(b, words) {
   text(words, 195, k.y + 23.5, 18, 800, THEME.ink, "center", 200);
 }
 const reportBox = () => ({ x: 40, y: H / 2 - 125, w: 310, h: 250 });
+function playMark(x, y, size, color) { poly(ctx, [[x - size * 0.4, y - size * 0.5], [x + size * 0.5, y], [x - size * 0.4, y + size * 0.5]], color); }
+function drawCardButtons(buttons) {
+  for (const { words, video, link, gold, place: k } of buttons) {
+    const y = k.y + k.h / 2 + 0.5;
+    if (link) { text(words, 195, y, 14, 700, THEME.inkSoft, "center", k.w); continue; }
+    pill(ctx, k.x, k.y, k.w, k.h, 18); ctx.fillStyle = gold ? THEME.button : THEME.track; ctx.fill();
+    ctx.font = FONT(800).replace("SIZE", 17); const w = Math.min(k.w - 56, ctx.measureText(words).width);
+    if (video) playMark(195 - w / 2 - 7, y, 15, THEME.ink);
+    text(words, 195 + (video ? 9 : 0), y, 17, 800, THEME.ink, "center", k.w - 56);
+  }
+}
 function drawReport() {
-  const r = view.report, b = reportBox();
+  const r = view.report, { box: b, buttons } = cardLayout();
   shade(b);
   text(t("awayTitle"), 195, b.y + 36, 20, 800, THEME.ink, "center", 270);
   text(duration(r.away), 195, b.y + 62, 15, 600, THEME.inkSoft, "center", 270);
   ctx.font = FONT(800).replace("SIZE", 38);
   const amount = "+" + short(r.earned), w = ctx.measureText(amount).width;
-  stamp(gem(), 195 - w / 2 - 8, b.y + 106, 1.5); text(amount, 195 + 14, b.y + 107, 38, 800, THEME.ink, "center", 240);
+  stamp(gem(), 195 - w / 2 - 8, b.y + 100, 1.5); text(amount, 195 + 14, b.y + 101, 38, 800, THEME.ink, "center", 240);
   const notes = []; if (r.bursts) notes.push(t("bursts", r.bursts)); if (r.capped) notes.push(t("capped", duration(CONFIG.maxOfflineSeconds)));
-  notes.forEach((n, i) => text(n, 195, b.y + 143 + i * 20, 14, 600, THEME.inkSoft, "center", 270));
-  cardButton(b, t("collect"));
+  notes.forEach((n, i) => text(n, 195, b.y + 136 + i * 20, 14, 600, THEME.inkSoft, "center", 270));
+  drawCardButtons(buttons);
+}
+// After every lit island: what it brought and what comes next.
+function drawIslandCard() {
+  const { box: b, buttons } = cardLayout(), s = works.state, kind = ISLANDS[s.litIslands - 1].kind;
+  shade(b); glow(THEME.light, 195, b.y + 74, 80, 0.8);
+  stamp(bake("day" + kind, [-31, -48, 62, 78], c => drawIsland(c, kind, true)), 195, b.y + 86, 1.5);
+  text(t("islandLit", "+" + Math.round((CONFIG.islandBoost - 1) * 100) + "%"), 195, b.y + 148, 19, 800, THEME.ink, "center", 280);
+  if (works.hasDarkIsland()) text(t("goal", s.litIslands + 1, CONFIG.islandGoals.length), 195, b.y + 174, 14, 600, THEME.inkSoft, "center", 270);
+  drawCardButtons(buttons);
+}
+function drawMenu() {
+  const { box: b, buttons } = cardLayout(); shade(b);
+  const lines = adsRemoved ? [t("adsRemoved")] : t("removeAdsNote").split(/(?<=[.。])\s*/).filter(Boolean);
+  lines.forEach((words, i) => text(words, 195, b.y + (lines.length > 1 ? 40 : 50) + i * 22, 14.5, 600, THEME.ink, "center", 280));
+  drawCardButtons(buttons);
+}
+// Above the panel: the video offer or the time left of its boost, and the menu.
+const cornerY = () => H - STAGE.panel - 34;
+const boostBox = () => ({ x: 12, y: cornerY(), w: 116, h: 32 });
+const gearBox = () => ({ x: 344, y: cornerY() - 1, w: 34, h: 34 });
+function drawCorners() {
+  const b = boostBox(), y = b.y + 16.5, factor = "×" + CONFIG.videoBoost;
+  if (works.isBoosted()) {
+    const left = Math.ceil(works.state.boostLeft);
+    pill(ctx, b.x, b.y, 96, b.h, 16); ctx.fillStyle = THEME.light; ctx.fill();
+    text(factor + "  " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0"), b.x + 48, y, 15, 800, THEME.ink, "center", 84);
+  } else if (canBoost()) {
+    pill(ctx, b.x, b.y, b.w, b.h, 16); ctx.fillStyle = "#1c0f33b3"; ctx.fill(); ctx.strokeStyle = THEME.light; ctx.lineWidth = 1.5; ctx.stroke();
+    playMark(b.x + 17, y, 12, THEME.light); text(factor + "  " + duration(CONFIG.videoBoostSeconds), b.x + 28, y, 15, 800, THEME.light, "left", 80);
+  }
+  const g = gearBox(), x = g.x + 17, c = g.y + 17;
+  ctx.fillStyle = "#1c0f3399"; ctx.beginPath(); ctx.arc(x, c, 17, 0, 7); ctx.fill();
+  ctx.strokeStyle = THEME.mist; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(x, c, 5, 0, 7); ctx.stroke();
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; line(ctx, [[x + Math.cos(a) * 6.5, c + Math.sin(a) * 6.5], [x + Math.cos(a) * 9.5, c + Math.sin(a) * 9.5]], THEME.mist, 3); }
+}
+function drawAd() {
+  ctx.fillStyle = "#120b1f"; ctx.fillRect(0, 0, STAGE.width, H);
+  text(view.ad.name, 195, H * 0.42, 26, 800, "#ffffff", "center", 340);
+  text(String(Math.ceil(view.ad.left)), 195, H * 0.52, 54, 800, THEME.light, "center");
 }
 function draw() {
   ctx.setTransform(S, 0, 0, S, 0, 0);
@@ -911,15 +1039,19 @@ function draw() {
   ctx.fillStyle = linear(ctx, 0, 0, 0, H, [[0, sky[0]], [0.55, sky[1]], [1, sky[2]]]); ctx.fillRect(0, 0, STAGE.width, H);
   ctx.save(); ctx.translate(STAGE.width / 2, worldY); ctx.scale(worldScale, worldScale);
   glow("#b77bd6", 0, 0, 260, 0.35); glow("#ffb45c", 0, -120, 260, 0.4 * view.islands.reduce((a, b) => a + b, 0) / ISLANDS.length); drawWorld(); ctx.restore();
-  drawHud(); drawPanel(); drawBuyHint();
-  if (view.card) ({ intro: drawIntro, away: drawReport, travel: drawTravel })[view.card]();
+  drawHud(); drawPanel(); drawCorners(); drawBuyHint();
+  if (view.card) ({ intro: drawIntro, away: drawReport, island: drawIslandCard, travel: drawTravel, menu: drawMenu })[view.card]();
+  if (view.ad) drawAd();
 }
 
 // ---------- Input ----------
 const inside = (p, b) => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 canvas.addEventListener("pointerdown", e => {
   const r = canvas.getBoundingClientRect(), k = STAGE.width / r.width, p = { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k };
+  if (view.ad) return;
   if (view.card) { tapCard(p); return; }
+  if (inside(p, gearBox())) { showCard("menu"); return; }
+  if (canBoost() && inside(p, boostBox())) { watchForBoost(); return; }
   if (inside(p, goalBox)) { lightIsland(); return; }
   const card = UPGRADES.findIndex((_, i) => inside(p, cardBox(i)));
   if (card >= 0) { const u = UPGRADES[card]; if (buy(u)) { view.hold = { upgrade: u, wait: 0.45 }; canvas.setPointerCapture(e.pointerId); } return; }
@@ -932,7 +1064,8 @@ canvas.addEventListener("pointerdown", e => {
 });
 for (const name of ["pointerup", "pointercancel"]) canvas.addEventListener(name, () => { view.hold = null; });
 canvas.addEventListener("keydown", e => {
-  if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (view.card === "travel") travel(); else if (view.card) view.card = null; else if (!e.repeat) tapPrism(); }
+  if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (view.ad) return; if (view.card === "travel") travel(); else if (CARD_BUTTONS[view.card]) cardLayout().buttons.findLast(b => !b.link).act(); else if (view.card) view.card = null; else if (!e.repeat) tapPrism(); }
+  else if (view.ad || view.card) return;
   else if (e.key === "l") lightIsland(); else if ("123".includes(e.key)) buy(UPGRADES[e.key - 1]);
 });
 document.getElementById("sound").onclick = e => { soundOn = !soundOn; e.target.textContent = soundOn ? "Sound: on" : "Sound: off"; };

@@ -1,0 +1,96 @@
+# Optional. Builds and tests the game on GitHub's Macs. Xcode on a Mac does not need this file.
+name: Build and check
+
+on:
+  push:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    # GitHub sometimes has no free Mac of one kind, so ask for several and use whichever starts.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode 26
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild build -project PrismWorks.xcodeproj -scheme PrismWorks -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO | grep -E 'error:|warning:|BUILD'
+
+      - name: Build the release version for iPhone, unsigned
+        run: |
+          set -o pipefail
+          xcodebuild build -project PrismWorks.xcodeproj -scheme PrismWorks -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/release" \
+            CODE_SIGNING_ALLOWED=NO | grep -E 'error:|warning:|BUILD'
+
+      - name: Test the rules
+        run: |
+          set -o pipefail
+          device=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcodebuild test -project PrismWorks.xcodeproj -scheme PrismWorks \
+            -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/derived" \
+            -parallel-testing-enabled NO | grep -E 'error:|Test [Cc]ase|TEST|Executed'
+
+      - name: Take screenshots in the iPhone simulator
+        if: ${{ !cancelled() }}
+        run: |
+          app="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/PrismWorks.app"
+          mkdir -p "$RUNNER_TEMP/shots"
+          device=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          xcrun simctl install "$device" "$app"
+          # Starts from a prepared save: route, unlocked routes, levels, Pulse charge, seconds away.
+          shot() {
+            name=$1; wait=$2; route=$3; open=$4; levels=$5; charge=$6; away=$7; shift 7
+            IFS=/ read -r speed value capacity <<< "$levels"
+            save="{\"light\":5200,\"totalEarned\":90000,\"activeRoute\":\"$route\",\"unlockedRoutes\":[$open],\"levels\":{\"speed\":$speed,\"value\":$value,\"capacity\":$capacity},\"progress\":{\"flow\":0.4,\"growth\":0.6,\"pulse\":$charge},\"lastActiveAt\":$(($(date +%s) - away))}"
+            hex=$(printf '%s' "$save" | xxd -p | tr -d '\n')
+            xcrun simctl launch --terminate-running-process "$device" com.example.prismworks -prismworks.save "<$hex>" "$@"
+            sleep "$wait"
+            xcrun simctl io "$device" screenshot "$RUNNER_TEMP/shots/$name.png"
+            xcrun simctl spawn "$device" launchctl list | grep com.example.prismworks
+          }
+          all='"flow","growth","pulse"'
+          xcrun simctl launch "$device" com.example.prismworks
+          sleep 15
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/shots/1-start.png"
+          shot 2-growth 9 growth '"flow","growth"' 8/7/2 0.7 0
+          shot 3-pulse 9 pulse "$all" 20/19/7 0.7 0
+          shot 4-away-turkish 9 pulse "$all" 20/19/7 0.7 40000 -AppleLanguages "(tr)" -AppleLocale tr_TR
+          shot 5-german 9 flow "$all" 30/29/10 0.7 0 -AppleLanguages "(de)" -AppleLocale de_DE
+          shot 6-korean-falls-back-to-english 9 flow "$all" 30/29/10 0.7 0 -AppleLanguages "(ko)" -AppleLocale ko_KR
+
+      # Lets tools that can read logs, but not download artifacts, see the pictures.
+      - name: Print small screenshots to the log
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/shots" || exit 0
+          for png in *.png; do
+            sips -s format jpeg -s formatOptions 80 --resampleWidth 600 "$png" --out "$RUNNER_TEMP/small.jpg" > /dev/null
+            echo "IMAGE-BEGIN ${png%.png}"
+            base64 -b 4000 -i "$RUNNER_TEMP/small.jpg"
+            echo "IMAGE-END"
+          done

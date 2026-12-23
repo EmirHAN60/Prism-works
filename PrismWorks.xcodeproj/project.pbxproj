@@ -1,0 +1,544 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		4C53BE6A0C6C50CC9F602300 /* GameScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70CFAE286A54CDD48D74BECA /* GameScene.swift */; };
+		10B09B05021052F0167159F4 /* GameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6555CABC63B6B71A8C86C57 /* GameView.swift */; };
+		FE2ADDF6FCE7F23718D88D17 /* PrismWorksApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2690DEC25F7C2B6A7C1D04E4 /* PrismWorksApp.swift */; };
+		D511E40C8373FD2CFE1CACAD /* GameConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25E4FA7D3E1EC7D0BB2262EC /* GameConfig.swift */; };
+		316BA38A3240F128EF987ACC /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE7CDC3408457BFF431AB6CB /* Theme.swift */; };
+		8615B6594ED6AA4D30AA25AC /* GameTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66B522202BC06DFE5B5A6953 /* GameTypes.swift */; };
+		4189997835F285F3A859D101 /* SaveStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70F109676E642373089245CF /* SaveStore.swift */; };
+		8429ED01D5E159BE0DA92767 /* WorksSimulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CDBB67467240E97B473461F /* WorksSimulation.swift */; };
+		456339705E6D82A843735165 /* WorksState.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5C0737150917433FB08F2CB /* WorksState.swift */; };
+		D235816FE94EDD469B1F7576 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0E0CB9E7B1EE88ACCCDF947 /* L10n.swift */; };
+		F75DA915381DE4B9526043C5 /* NumberText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 449C29FBBDBDC85664E2E91C /* NumberText.swift */; };
+		C0D19957BE4A258F1AAFCE0C /* BeamNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0202C4A6A854F1D7533F9FD3 /* BeamNode.swift */; };
+		C3895DEF8833BCC3B5DB7C9B /* ChamberNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4008D4A4A872A0C8ADEB890 /* ChamberNode.swift */; };
+		7B10F6431F87A63049C39C8F /* Drawings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 118008026C0865677A2506A5 /* Drawings.swift */; };
+		D20E89CB068CBD3210604B6C /* Layer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C373A1F006FDD26BBA7C4AA /* Layer.swift */; };
+		6B194250068EAE21A2A028FA /* Pen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 730EF3BED9CAAF5C9EF4D9D0 /* Pen.swift */; };
+		DCC9AED6A477B31B02BD32DC /* RoundedBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7902C01334840055D93E5C50 /* RoundedBox.swift */; };
+		8DBED2CC82A52A721D5307F5 /* RoutePill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9682B6F5FBDE7F02D355A976 /* RoutePill.swift */; };
+		E64CF1407EC63E56208E236A /* TextLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 707418B7E13E1DEACDC0BDEA /* TextLabel.swift */; };
+		B703B89E5A4E1DA9EEB9C25B /* Textures.swift in Sources */ = {isa = PBXBuildFile; fileRef = F81B67A4BED0693545A15971 /* Textures.swift */; };
+		85C41AADECF354913F5628F6 /* WorldNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8057EA1CE77AA4D5378132 /* WorldNode.swift */; };
+		DFCB6384D94782B2F8E4F0B6 /* AwayReportNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 550868AE6C3CFA16D49CBCDE /* AwayReportNode.swift */; };
+		42BE7730152FA17A2EA94249 /* HUDNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 703C118DF682063A35EDE23C /* HUDNode.swift */; };
+		68C414477DEDA8EFB819BD8E /* ToastNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8405387FF6D1D6B035C47D05 /* ToastNode.swift */; };
+		7D9C43858A193B3234D044BF /* UpgradeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A09E0271F50BE8E27CA72B5 /* UpgradeCard.swift */; };
+		D3436A6C9D335FFF592222AF /* UpgradePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 271C2A13C6F6481183F06E45 /* UpgradePanel.swift */; };
+		DBC3999ED75E46EB03A6080F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1289915231477A0A0025E17 /* Assets.xcassets */; };
+		4D9B4521F59E42D2BD58B2B7 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 295FA276337227D4CEB30D92 /* Localizable.xcstrings */; };
+		09AE78548A16B0B23F8B1482 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6531573EAFEC990F61D7494F /* PrivacyInfo.xcprivacy */; };
+		FDF9580DEECCB6D99B20A54F /* WorksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86CA8E5D25471B971215B8C9 /* WorksTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		8CEE299F8CBD7A7C1A633BE0 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 537686F2AD4397A3199EEBFE /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 81AD3D00FCDF98FBC5F8F9A8;
+			remoteInfo = PrismWorks;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		70CFAE286A54CDD48D74BECA /* GameScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameScene.swift; sourceTree = "<group>"; };
+		B6555CABC63B6B71A8C86C57 /* GameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameView.swift; sourceTree = "<group>"; };
+		2690DEC25F7C2B6A7C1D04E4 /* PrismWorksApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrismWorksApp.swift; sourceTree = "<group>"; };
+		25E4FA7D3E1EC7D0BB2262EC /* GameConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameConfig.swift; sourceTree = "<group>"; };
+		BE7CDC3408457BFF431AB6CB /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		66B522202BC06DFE5B5A6953 /* GameTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameTypes.swift; sourceTree = "<group>"; };
+		70F109676E642373089245CF /* SaveStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveStore.swift; sourceTree = "<group>"; };
+		8CDBB67467240E97B473461F /* WorksSimulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorksSimulation.swift; sourceTree = "<group>"; };
+		C5C0737150917433FB08F2CB /* WorksState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorksState.swift; sourceTree = "<group>"; };
+		E0E0CB9E7B1EE88ACCCDF947 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
+		449C29FBBDBDC85664E2E91C /* NumberText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumberText.swift; sourceTree = "<group>"; };
+		0202C4A6A854F1D7533F9FD3 /* BeamNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeamNode.swift; sourceTree = "<group>"; };
+		B4008D4A4A872A0C8ADEB890 /* ChamberNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChamberNode.swift; sourceTree = "<group>"; };
+		118008026C0865677A2506A5 /* Drawings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drawings.swift; sourceTree = "<group>"; };
+		4C373A1F006FDD26BBA7C4AA /* Layer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Layer.swift; sourceTree = "<group>"; };
+		730EF3BED9CAAF5C9EF4D9D0 /* Pen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pen.swift; sourceTree = "<group>"; };
+		7902C01334840055D93E5C50 /* RoundedBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundedBox.swift; sourceTree = "<group>"; };
+		9682B6F5FBDE7F02D355A976 /* RoutePill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutePill.swift; sourceTree = "<group>"; };
+		707418B7E13E1DEACDC0BDEA /* TextLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextLabel.swift; sourceTree = "<group>"; };
+		F81B67A4BED0693545A15971 /* Textures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Textures.swift; sourceTree = "<group>"; };
+		DA8057EA1CE77AA4D5378132 /* WorldNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorldNode.swift; sourceTree = "<group>"; };
+		550868AE6C3CFA16D49CBCDE /* AwayReportNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AwayReportNode.swift; sourceTree = "<group>"; };
+		703C118DF682063A35EDE23C /* HUDNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HUDNode.swift; sourceTree = "<group>"; };
+		8405387FF6D1D6B035C47D05 /* ToastNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToastNode.swift; sourceTree = "<group>"; };
+		1A09E0271F50BE8E27CA72B5 /* UpgradeCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpgradeCard.swift; sourceTree = "<group>"; };
+		271C2A13C6F6481183F06E45 /* UpgradePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpgradePanel.swift; sourceTree = "<group>"; };
+		91DD9CBCFC5278F1CC0E4A50 /* PrismWorks.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PrismWorks.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		76A44D516DAA26C5C2C2F56B /* PrismWorksTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PrismWorksTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		142346C3F603BE6F857AD721 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		B1289915231477A0A0025E17 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		295FA276337227D4CEB30D92 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		6531573EAFEC990F61D7494F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		71B0DF7886AFDB739D4137CC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		86CA8E5D25471B971215B8C9 /* WorksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorksTests.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		451E8DA5BBC172F5BFC2EA09 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BFCC3A2495C17A17B8CD51B3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		FFF670630088932122763DF2 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				70CFAE286A54CDD48D74BECA /* GameScene.swift */,
+				B6555CABC63B6B71A8C86C57 /* GameView.swift */,
+				2690DEC25F7C2B6A7C1D04E4 /* PrismWorksApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		44171B32FD4A2FC42FE07ED0 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				25E4FA7D3E1EC7D0BB2262EC /* GameConfig.swift */,
+				BE7CDC3408457BFF431AB6CB /* Theme.swift */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		20DE0205226605D8411E2927 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				66B522202BC06DFE5B5A6953 /* GameTypes.swift */,
+				70F109676E642373089245CF /* SaveStore.swift */,
+				8CDBB67467240E97B473461F /* WorksSimulation.swift */,
+				C5C0737150917433FB08F2CB /* WorksState.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		5E83C6A7FBE705452E68A43A /* Localization */ = {
+			isa = PBXGroup;
+			children = (
+				E0E0CB9E7B1EE88ACCCDF947 /* L10n.swift */,
+				449C29FBBDBDC85664E2E91C /* NumberText.swift */,
+			);
+			path = Localization;
+			sourceTree = "<group>";
+		};
+		372E4B7F024B405AB0BDC167 /* Rendering */ = {
+			isa = PBXGroup;
+			children = (
+				0202C4A6A854F1D7533F9FD3 /* BeamNode.swift */,
+				B4008D4A4A872A0C8ADEB890 /* ChamberNode.swift */,
+				118008026C0865677A2506A5 /* Drawings.swift */,
+				4C373A1F006FDD26BBA7C4AA /* Layer.swift */,
+				730EF3BED9CAAF5C9EF4D9D0 /* Pen.swift */,
+				7902C01334840055D93E5C50 /* RoundedBox.swift */,
+				9682B6F5FBDE7F02D355A976 /* RoutePill.swift */,
+				707418B7E13E1DEACDC0BDEA /* TextLabel.swift */,
+				F81B67A4BED0693545A15971 /* Textures.swift */,
+				DA8057EA1CE77AA4D5378132 /* WorldNode.swift */,
+			);
+			path = Rendering;
+			sourceTree = "<group>";
+		};
+		F55FA7CF85F836A2023DB863 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				550868AE6C3CFA16D49CBCDE /* AwayReportNode.swift */,
+				703C118DF682063A35EDE23C /* HUDNode.swift */,
+				8405387FF6D1D6B035C47D05 /* ToastNode.swift */,
+				1A09E0271F50BE8E27CA72B5 /* UpgradeCard.swift */,
+				271C2A13C6F6481183F06E45 /* UpgradePanel.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		9FA6D3C7BEE8E75AFA0E1B94 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				FFF670630088932122763DF2 /* App */,
+				44171B32FD4A2FC42FE07ED0 /* Config */,
+				20DE0205226605D8411E2927 /* Core */,
+				5E83C6A7FBE705452E68A43A /* Localization */,
+				372E4B7F024B405AB0BDC167 /* Rendering */,
+				F55FA7CF85F836A2023DB863 /* UI */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		668791442A3FCD0B59012079 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				B1289915231477A0A0025E17 /* Assets.xcassets */,
+				295FA276337227D4CEB30D92 /* Localizable.xcstrings */,
+				6531573EAFEC990F61D7494F /* PrivacyInfo.xcprivacy */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		53823701016BAE5535AF8AA9 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				71B0DF7886AFDB739D4137CC /* Info.plist */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		C77291A04F91701533B21CBA /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				86CA8E5D25471B971215B8C9 /* WorksTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		CE2749F654C2DF5725C5CC52 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				91DD9CBCFC5278F1CC0E4A50 /* PrismWorks.app */,
+				76A44D516DAA26C5C2C2F56B /* PrismWorksTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		16BBF7EBBA30148EA18A5001 /* PrismWorks */ = {
+			isa = PBXGroup;
+			children = (
+				142346C3F603BE6F857AD721 /* README.md */,
+				9FA6D3C7BEE8E75AFA0E1B94 /* Sources */,
+				668791442A3FCD0B59012079 /* Resources */,
+				53823701016BAE5535AF8AA9 /* Config */,
+				C77291A04F91701533B21CBA /* Tests */,
+				CE2749F654C2DF5725C5CC52 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		81AD3D00FCDF98FBC5F8F9A8 /* PrismWorks */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3F7F28AB63AB52DF52CEE071 /* Build configuration list for PBXNativeTarget "PrismWorks" */;
+			buildPhases = (
+				540039BE474D54EF21079C7F /* Sources */,
+				451E8DA5BBC172F5BFC2EA09 /* Frameworks */,
+				4B6E7B5B528948A064EDA165 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PrismWorks;
+			productName = PrismWorks;
+			productReference = 91DD9CBCFC5278F1CC0E4A50;
+			productType = "com.apple.product-type.application";
+		};
+		190FAB2EC2EA2AD2DF5FBE4D /* PrismWorksTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 458A9B85C9C44F41EF95FAD5 /* Build configuration list for PBXNativeTarget "PrismWorksTests" */;
+			buildPhases = (
+				C5E91758661DE977B468905E /* Sources */,
+				BFCC3A2495C17A17B8CD51B3 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AE723F3792BDAB6D3ABE3EDC /* PBXTargetDependency */,
+			);
+			name = PrismWorksTests;
+			productName = PrismWorksTests;
+			productReference = 76A44D516DAA26C5C2C2F56B;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		537686F2AD4397A3199EEBFE /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					81AD3D00FCDF98FBC5F8F9A8 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					190FAB2EC2EA2AD2DF5FBE4D = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 81AD3D00FCDF98FBC5F8F9A8;
+					};
+				};
+			};
+			buildConfigurationList = 3B0BB28CD8CD199C6E458E67 /* Build configuration list for PBXProject "PrismWorks" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				tr,
+				de,
+				es,
+				fr,
+				"pt-BR",
+				ja,
+			);
+			mainGroup = 16BBF7EBBA30148EA18A5001;
+			productRefGroup = CE2749F654C2DF5725C5CC52 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				81AD3D00FCDF98FBC5F8F9A8 /* PrismWorks */,
+				190FAB2EC2EA2AD2DF5FBE4D /* PrismWorksTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4B6E7B5B528948A064EDA165 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DBC3999ED75E46EB03A6080F /* Assets.xcassets in Resources */,
+				4D9B4521F59E42D2BD58B2B7 /* Localizable.xcstrings in Resources */,
+				09AE78548A16B0B23F8B1482 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		540039BE474D54EF21079C7F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4C53BE6A0C6C50CC9F602300 /* GameScene.swift in Sources */,
+				10B09B05021052F0167159F4 /* GameView.swift in Sources */,
+				FE2ADDF6FCE7F23718D88D17 /* PrismWorksApp.swift in Sources */,
+				D511E40C8373FD2CFE1CACAD /* GameConfig.swift in Sources */,
+				316BA38A3240F128EF987ACC /* Theme.swift in Sources */,
+				8615B6594ED6AA4D30AA25AC /* GameTypes.swift in Sources */,
+				4189997835F285F3A859D101 /* SaveStore.swift in Sources */,
+				8429ED01D5E159BE0DA92767 /* WorksSimulation.swift in Sources */,
+				456339705E6D82A843735165 /* WorksState.swift in Sources */,
+				D235816FE94EDD469B1F7576 /* L10n.swift in Sources */,
+				F75DA915381DE4B9526043C5 /* NumberText.swift in Sources */,
+				C0D19957BE4A258F1AAFCE0C /* BeamNode.swift in Sources */,
+				C3895DEF8833BCC3B5DB7C9B /* ChamberNode.swift in Sources */,
+				7B10F6431F87A63049C39C8F /* Drawings.swift in Sources */,
+				D20E89CB068CBD3210604B6C /* Layer.swift in Sources */,
+				6B194250068EAE21A2A028FA /* Pen.swift in Sources */,
+				DCC9AED6A477B31B02BD32DC /* RoundedBox.swift in Sources */,
+				8DBED2CC82A52A721D5307F5 /* RoutePill.swift in Sources */,
+				E64CF1407EC63E56208E236A /* TextLabel.swift in Sources */,
+				B703B89E5A4E1DA9EEB9C25B /* Textures.swift in Sources */,
+				85C41AADECF354913F5628F6 /* WorldNode.swift in Sources */,
+				DFCB6384D94782B2F8E4F0B6 /* AwayReportNode.swift in Sources */,
+				42BE7730152FA17A2EA94249 /* HUDNode.swift in Sources */,
+				68C414477DEDA8EFB819BD8E /* ToastNode.swift in Sources */,
+				7D9C43858A193B3234D044BF /* UpgradeCard.swift in Sources */,
+				D3436A6C9D335FFF592222AF /* UpgradePanel.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C5E91758661DE977B468905E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FDF9580DEECCB6D99B20A54F /* WorksTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AE723F3792BDAB6D3ABE3EDC /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 81AD3D00FCDF98FBC5F8F9A8 /* PrismWorks */;
+			targetProxy = 8CEE299F8CBD7A7C1A633BE0 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		14F025BF97386CCF77AC3921 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		F2FC325EB5F6811BF4E7C0B7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A4E2257BBFE01DF0B48964B1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Prism Works";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.prismworks;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E6ECB691E4B9C0BDB2EC425F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Prism Works";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.prismworks;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		C3C7F0CBEF5EEA8F9A77C396 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.prismworks.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PrismWorks.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PrismWorks";
+			};
+			name = Debug;
+		};
+		9CC612698BB14CB3F3602E5D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.prismworks.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PrismWorks.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PrismWorks";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3B0BB28CD8CD199C6E458E67 /* Build configuration list for PBXProject "PrismWorks" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				14F025BF97386CCF77AC3921 /* Debug */,
+				F2FC325EB5F6811BF4E7C0B7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		3F7F28AB63AB52DF52CEE071 /* Build configuration list for PBXNativeTarget "PrismWorks" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A4E2257BBFE01DF0B48964B1 /* Debug */,
+				E6ECB691E4B9C0BDB2EC425F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		458A9B85C9C44F41EF95FAD5 /* Build configuration list for PBXNativeTarget "PrismWorksTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C3C7F0CBEF5EEA8F9A77C396 /* Debug */,
+				9CC612698BB14CB3F3602E5D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 537686F2AD4397A3199EEBFE /* Project object */;
+}

@@ -45,13 +45,15 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/release" \
             CODE_SIGNING_ALLOWED=NO | grep -E 'error:|warning:|BUILD'
 
-      - name: Test the rules
+      - name: Test the rules and the purchase
+        timeout-minutes: 25
         run: |
           set -o pipefail
           device=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcodebuild test -project PrismWorks.xcodeproj -scheme PrismWorks \
             -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/derived" \
-            -parallel-testing-enabled NO | grep -E 'error:|Test [Cc]ase|TEST|Executed'
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 120 \
+            | grep --line-buffered -E 'error:|Test [Cc]ase|TEST|Executed|crash|Restarting'
 
       - name: Take screenshots in the iPhone simulator
         if: ${{ !cancelled() }}
